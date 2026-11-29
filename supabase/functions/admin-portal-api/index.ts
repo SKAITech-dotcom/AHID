@@ -3,7 +3,7 @@ import type { adminClient } from '../_shared/supabase.ts';
 import { dispatchAirtimeTopup } from '../_shared/airtimeProvider.ts';
 import { callUtilityProvider } from '../_shared/utilityProvider.ts';
 import { hubtelRequest } from '../_shared/hubtelClient.ts';
-import { activeDataProvider, fetchDataOrderStatus, providerForBundle } from '../_shared/dataProvider.ts';
+import { activeDataProvider, fetchDataOrderStatus, providerForBundle, resolveDataPackage } from '../_shared/dataProvider.ts';
 import { requestProviderCancellation } from '../_shared/providerCancellation.ts';
 import { recordProviderRefund, refundWallet } from '../_shared/wallet.ts';
 import { requireSystemServiceAvailable, SYSTEM_SERVICE_LABELS, type SystemServiceKey } from '../_shared/systemControls.ts';
@@ -873,6 +873,31 @@ Deno.serve(async (request) => {
       if (!bundleId) return json({ error: 'bundleId is required.' }, 400);
 
       if (catalogType !== 'bundle_catalog') return json({ error: 'Only Standard Data bundles can be managed here.' }, 400);
+      if (isAvailable) {
+        const { data: bundle, error: bundleError } = await admin
+          .from('bundle_catalog')
+          .select('bundle_id, network, volume_mb')
+          .eq('bundle_id', bundleId)
+          .maybeSingle();
+        if (bundleError) throw bundleError;
+        if (!bundle) return json({ error: 'The selected data bundle no longer exists.' }, 404);
+
+        try {
+          const resolved = await resolveDataPackage(String(bundle.network), Number(bundle.volume_mb));
+          if (!resolved) {
+            return json({
+              error: 'This bundle cannot be marked in stock because the selected provider has no live sellable package for it. Restore the package at the provider, then run Sync Data Catalog.',
+              code: 'provider_package_unavailable',
+            }, 409);
+          }
+        } catch (providerError) {
+          console.error('Could not verify provider package before enabling bundle:', providerError);
+          return json({
+            error: 'This bundle cannot be marked in stock because its provider catalog could not be verified. Run Sync Data Catalog after the provider is available.',
+            code: 'provider_catalog_unverified',
+          }, 503);
+        }
+      }
       const { error } = await admin
         .from('bundle_catalog')
         .update({ active: isAvailable, inactive_reason: isAvailable ? null : 'Toggled by admin' })

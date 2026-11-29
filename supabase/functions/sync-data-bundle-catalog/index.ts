@@ -126,6 +126,7 @@ Deno.serve(async (request) => {
 
     const sellableBundleIds = new Set<string>();
     const upserts: Record<string, unknown>[] = [];
+    let providerUnavailable = 0;
     let sortOrder = 0;
 
     for (const network of DATA_NETWORKS) {
@@ -145,12 +146,15 @@ Deno.serve(async (request) => {
         if (!match) {
           // We sell this size on paper but the provider cannot deliver it, so it
           // must not be offered. Recorded rather than silently dropped.
+          providerUnavailable += 1;
           await admin.from('bundle_catalog').upsert({
             bundle_id: bundleId,
             network,
             title: `${formatBundleVolume(volumeInMB)} ${normalizeDataNetwork(network)}`,
             volume_mb: volumeInMB,
             price: salePrice,
+            provider_package_id: null,
+            provider_cost: null,
             active: false,
             inactive_reason: manualDisabled.get(bundleId) || 'Provider has no sellable package for this network and size.',
             sort_order: sortOrder++,
@@ -210,10 +214,11 @@ Deno.serve(async (request) => {
     // builder is not a real Promise, so it cannot be caught with .catch().
     try {
       await admin.rpc('log_activity', {
-        p_summary: `Synced data bundle catalog: ${upserts.length} sellable, ${stale.length} deactivated`,
+        p_summary: `Synced data bundle catalog: ${sellableBundleIds.size} sellable, ${providerUnavailable + stale.length} unavailable`,
         p_meta: {
-          sellable: upserts.length,
-          deactivated: stale.length,
+          sellable: sellableBundleIds.size,
+          deactivated: providerUnavailable + stale.length,
+          providerUnavailable,
           providerPackages: grandTechPackages.length + swiftPackages.length,
           providerSummary,
         },
@@ -226,8 +231,9 @@ Deno.serve(async (request) => {
     return json({
       success: true,
       providerPackages: grandTechPackages.length + swiftPackages.length,
-      sellable: upserts.length,
-      deactivated: stale.length,
+      sellable: sellableBundleIds.size,
+      deactivated: providerUnavailable + stale.length,
+      providerUnavailable,
       providerSummary,
       bundles: finalRows ?? [],
     });
