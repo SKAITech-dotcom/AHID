@@ -109,7 +109,7 @@ function swiftCatalogNetworkCandidates(networkType: string): string[] {
     // Swift has used both the short network slug and product-specific MTN
     // slugs. Try the aliases before treating a successful empty response as
     // an unavailable MTN catalogue.
-    return ['mtn', 'MTN', 'mtn_data', 'mtn_bundle', 'mtn_prepaid', 'MTN_DATA'];
+    return ['mtn', 'MTN', 'mtn_data', 'mtn_bundle', 'mtn_prepaid', 'MTN_DATA', ''];
   }
   if (normalized === 'TELECEL') return ['telecel', 'TELECEL', 'vodafone'];
   throw new Error('Unsupported Swift catalog network.');
@@ -142,10 +142,11 @@ function packageRows(payload: unknown): Record<string, unknown>[] | null {
 async function fetchSwiftRows(networkType: string, apiKey: string): Promise<Record<string, unknown>[]> {
   let lastError: Error | null = null;
   let successfulResponse = false;
+  const collectedRows: Record<string, unknown>[] = [];
 
   for (const requestedNetwork of swiftCatalogNetworkCandidates(networkType)) {
     const url = new URL(`${SWIFT_BASE_URL}${SWIFT_CATALOG_PATH}`);
-    url.searchParams.set('network', requestedNetwork);
+    if (requestedNetwork) url.searchParams.set('network', requestedNetwork);
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
     });
@@ -173,13 +174,11 @@ async function fetchSwiftRows(networkType: string, apiKey: string): Promise<Reco
       continue;
     }
 
-    if (rows.length > 0) {
-      return rows.map((row) => ({ ...row, _requestedNetwork: networkType }));
-    }
+    collectedRows.push(...rows.map((row) => ({ ...row, _requestedNetwork: networkType })));
   }
 
   if (!successfulResponse && lastError) throw lastError;
-  return [];
+  return collectedRows;
 }
 
 export async function fetchSwiftPackages(networkType?: string): Promise<SwiftPackage[]> {
