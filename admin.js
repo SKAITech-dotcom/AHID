@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js';
+import { supabase, readFunctionError } from './supabaseClient.js';
 import { requireAdminAccess, PRIMARY_SUPER_ADMIN_EMAIL } from './agentAuthGuard.js';
 import { getAgentStoreUrl, getPlatformName, getSystemRootUrl } from './qrConfig.js';
 import { copyText, downloadCanvas, printQrCanvas, renderHighResolutionQr, shareQr } from './qrFeature.js';
@@ -525,6 +525,7 @@ function renderSystemDataControls(rows) {
   }
   tbody.innerHTML = rows.map((row) => {
     const available = row.active === true;
+    const providerUnavailable = /provider has no sellable|no longer confirmed sellable/i.test(String(row.inactiveReason || ''));
     const network = String(row.network || '').toLowerCase();
     const networkClass = network === 'mtn' ? 'badge-mtn' : network === 'telecel' ? 'badge-telecel' : 'badge-at';
     return `<tr>
@@ -533,7 +534,7 @@ function renderSystemDataControls(rows) {
       <td>${money(row.price)}</td>
       <td><select class="form-select" style="min-width:125px;" onchange="saveSystemProviderRoute('${escapeHtml(row.bundleId)}', this.value)"><option value="swift" ${row.provider === 'swift' ? 'selected' : ''}>Swift API</option><option value="grandtech" ${row.provider === 'grandtech' ? 'selected' : ''}>GrandTech API</option></select></td>
       <td><select class="form-select" style="min-width:135px;" onchange="saveSystemPaymentRoute('${escapeHtml(row.bundleId)}', this.value)"><option value="skaipay" ${row.paymentProvider === 'skaipay' ? 'selected' : ''}>Skaipay</option><option value="paystack" ${row.paymentProvider === 'paystack' ? 'selected' : ''}>Paystack</option></select></td>
-      <td><span class="badge ${available ? 'badge-success' : 'badge-failed'}">${available ? 'In Stock' : 'Out of Stock'}</span></td>
+      <td><span class="badge ${available ? 'badge-success' : 'badge-failed'}">${available ? 'In Stock' : providerUnavailable ? 'Provider Unavailable' : 'Out of Stock'}</span></td>
       <td style="font-size:.75rem;color:var(--text-muted);">${row.updatedAt ? escapeHtml(new Date(row.updatedAt).toLocaleString()) : '—'}</td>
       <td><label class="switch"><input type="checkbox" ${available ? 'checked' : ''} onchange="toggleSystemBundleStock('${escapeHtml(row.bundleId)}', this.checked)"><span class="slider"></span></label></td>
     </tr>`;
@@ -589,7 +590,10 @@ async function toggleSystemBundleStock(bundleId, isAvailable) {
     const { data, error } = await supabase.functions.invoke('admin-portal-api', {
       body: { action: 'toggle-data-stock', bundleId, isAvailable, catalogType: 'bundle_catalog' },
     });
-    if (error || !data?.success) throw new Error(data?.error || error?.message || 'Could not update bundle stock.');
+    if (error || !data?.success) {
+      const functionError = error ? await readFunctionError(error) : null;
+      throw new Error(data?.error || functionError?.message || error?.message || 'Could not update bundle stock.');
+    }
     showToast(`Bundle marked ${isAvailable ? 'in stock' : 'out of stock'}.`, 'success');
     await loadSystemControlData();
   } catch (error) {
