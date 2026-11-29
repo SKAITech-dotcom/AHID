@@ -37,6 +37,30 @@ Deno.serve(async (request) => {
       fetchSwiftPackages(),
     ]);
 
+    const providerSummary = {
+      grandtech: grandTechPackages.reduce<Record<string, { total: number; soldOut: number; sizes: number[] }>>((summary, pkg) => {
+        const network = String(pkg.providerNetwork || pkg.network || 'unknown');
+        const entry = summary[network] || { total: 0, soldOut: 0, sizes: [] };
+        entry.total += 1;
+        if (pkg.soldOut) entry.soldOut += 1;
+        if (Number.isFinite(pkg.sizeGb)) entry.sizes.push(pkg.sizeGb);
+        summary[network] = entry;
+        return summary;
+      }, {}),
+      swift: swiftPackages.reduce<Record<string, { total: number; sizes: number[]; samples: Array<{ id: string; name: string; price: number }> }>>((summary, pkg) => {
+        const network = String(pkg.network || 'unknown');
+        const entry = summary[network] || { total: 0, sizes: [], samples: [] };
+        entry.total += 1;
+        const sizeMb = swiftPackageVolumeForRow(pkg.raw || pkg);
+        if (sizeMb !== null) entry.sizes.push(sizeMb / 1024);
+        if (entry.samples.length < 5) {
+          entry.samples.push({ id: pkg.id, name: pkg.name, price: Number(pkg.price) });
+        }
+        summary[network] = entry;
+        return summary;
+      }, {}),
+    };
+
     const { data: routeRows, error: routeError } = await admin
       .from('data_bundle_provider_routes')
       .select('bundle_id, provider');
@@ -191,6 +215,7 @@ Deno.serve(async (request) => {
           sellable: upserts.length,
           deactivated: stale.length,
           providerPackages: grandTechPackages.length + swiftPackages.length,
+          providerSummary,
         },
         p_actor_user_id: null,
       });
@@ -203,6 +228,7 @@ Deno.serve(async (request) => {
       providerPackages: grandTechPackages.length + swiftPackages.length,
       sellable: upserts.length,
       deactivated: stale.length,
+      providerSummary,
       bundles: finalRows ?? [],
     });
   } catch (error) {
