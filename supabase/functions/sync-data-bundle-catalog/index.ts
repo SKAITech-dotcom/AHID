@@ -68,7 +68,8 @@ Deno.serve(async (request) => {
     for (const pkg of swiftPackages) {
       const networkName = String(pkg.network || '').trim().toLowerCase();
       const namedNetwork = String(pkg.name || '').match(/\b(mtn|telecel|airteltigo|at)\b/i)?.[1]?.toLowerCase();
-      const network = (networkName === 'at' ? 'airteltigo' : networkName || (namedNetwork === 'at' ? 'airteltigo' : namedNetwork)) as DataNetwork;
+      const recognizedNetwork = ['mtn', 'telecel', 'airteltigo'].includes(networkName) ? networkName : '';
+      const network = (recognizedNetwork || (namedNetwork === 'at' ? 'airteltigo' : namedNetwork)) as DataNetwork;
       if (!DATA_NETWORKS.includes(network)) continue;
       const volumeInMB = swiftPackageVolumeForRow(pkg.raw || pkg);
       if (volumeInMB === null) continue;

@@ -105,9 +105,21 @@ export function swiftPackageVolumeForRow(row: Record<string, unknown>): number |
 function swiftCatalogNetworkCandidates(networkType: string): string[] {
   const normalized = normalizeNetwork(networkType);
   if (normalized === 'AIRTELTIGO') return ['at', 'airteltigo', 'AIRTELTIGO'];
-  if (normalized === 'MTN') return ['mtn', 'MTN'];
+  if (normalized === 'MTN') {
+    // Swift has used both the short network slug and product-specific MTN
+    // slugs. Try the aliases before treating a successful empty response as
+    // an unavailable MTN catalogue.
+    return ['mtn', 'MTN', 'mtn_data', 'mtn_bundle', 'mtn_prepaid', 'MTN_DATA'];
+  }
   if (normalized === 'TELECEL') return ['telecel', 'TELECEL', 'vodafone'];
   throw new Error('Unsupported Swift catalog network.');
+}
+
+function inferNetworkFromPackageLabel(value: unknown): string | null {
+  const match = String(value || '').match(/\b(mtn|telecel|vodafone|airteltigo|airtel\s*tigo|at)\b/i);
+  if (!match) return null;
+  const network = normalizeNetwork(match[1]);
+  return ['MTN', 'TELECEL', 'AIRTELTIGO'].includes(network) ? network : null;
 }
 
 function packageRows(payload: unknown): Record<string, unknown>[] | null {
@@ -178,14 +190,21 @@ export async function fetchSwiftPackages(networkType?: string): Promise<SwiftPac
 
   const results = await Promise.all(networks.map((network) => fetchSwiftRows(network, apiKey)));
 
-  const packages = results.flat().map((row) => ({
-    ...row,
-    id: String(row.package_id ?? row.packageId ?? row.id ?? row.uuid ?? row.package_uuid ?? ''),
-    name: String(row.name ?? row.package_name ?? row.package ?? row.bundle_name ?? row.title ?? row.display_name ?? row.size ?? row.volume ?? ''),
-    network: normalizeNetwork(String(row.network ?? row.network_name ?? row.network_type ?? row.operator ?? row.telco ?? row._requestedNetwork ?? '')),
-    price: row.price ?? row.amount ?? row.cost ?? row.provider_cost ?? '',
-    raw: row,
-  }) as SwiftPackage).filter((pkg) => {
+  const packages = results.flat().map((row) => {
+    const name = String(row.name ?? row.package_name ?? row.package ?? row.bundle_name ?? row.title ?? row.display_name ?? row.size ?? row.volume ?? '');
+    const explicitNetwork = normalizeNetwork(String(row.network ?? row.network_name ?? row.network_type ?? row.operator ?? row.telco ?? ''));
+    const network = ['MTN', 'TELECEL', 'AIRTELTIGO'].includes(explicitNetwork)
+      ? explicitNetwork
+      : inferNetworkFromPackageLabel(name) || normalizeNetwork(String(row._requestedNetwork ?? ''));
+    return {
+      ...row,
+      id: String(row.package_id ?? row.packageId ?? row.id ?? row.uuid ?? row.package_uuid ?? ''),
+      name,
+      network,
+      price: row.price ?? row.amount ?? row.cost ?? row.provider_cost ?? '',
+      raw: row,
+    } as SwiftPackage;
+  }).filter((pkg) => {
     const row = pkg as unknown as Record<string, unknown>;
     const category = String(row.category ?? row.type ?? '').trim();
     const explicitlyNonData = /airtime|voice|sms|bill|utility|afa/i.test(category);
