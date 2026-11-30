@@ -1759,11 +1759,22 @@ async function loadStoresData() {
   try {
     const [storesRes, ordersRes] = await Promise.all([
       supabase.from('agent_stores').select('id, agent_id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, phone, agent_code)').order('created_at', { ascending: false }),
-      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, customer_name, customer_phone, created_at').order('created_at', { ascending: false }).limit(60)
+      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
     ]);
 
-    renderStoresList(storesRes.data || []);
-    renderStoreOrders(ordersRes.data || []);
+    const stores = storesRes.data || [];
+    const ownersByStore = new Map(stores.map((store) => {
+      const owner = Array.isArray(store.agents) ? store.agents[0] : store.agents;
+      return [String(store.id), {
+        name: owner?.full_name || 'Agent',
+        code: owner?.agent_code || '',
+      }];
+    }));
+    renderStoresList(stores);
+    renderStoreOrders((ordersRes.data || []).map((order) => ({
+      ...order,
+      agentOwner: ownersByStore.get(String(order.store_id)) || { name: 'Agent', code: '' },
+    })));
   } catch (err) {
     console.error('loadStoresData error:', err);
     showToast(err.message, 'error');
@@ -1831,19 +1842,20 @@ function renderStoreOrders(orders) {
   if (!tbody) return;
 
   if (!orders.length) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: var(--text-muted); padding: 16px;">No store orders recorded yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 16px;">No store orders recorded yet.</td></tr>';
     return;
   }
 
   tbody.innerHTML = orders.map((o) => `
     <tr>
+      <td>${escapeHtml(o.agentOwner?.name || 'Agent')}<br><span style="color: var(--text-dim); font-size: 0.74rem;">${escapeHtml(o.agentOwner?.code || '')}</span></td>
       <td><span>${escapeHtml(o.reference)}</span></td>
       <td>${escapeHtml(o.product_label || o.product_type)}</td>
       <td>${escapeHtml(o.customer_name || 'Customer')}</td>
       <td><strong>${money(o.sale_amount)}</strong></td>
       <td style="color: #34d399;">${money(o.agent_earning)}</td>
       <td style="color: #60a5fa;">${money(o.platform_revenue)}</td>
-      <td><span class="badge ${o.payment_status === 'paid' ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.payment_status)}</span></td>
+      <td><span class="badge ${o.payment_status === 'paid' ? 'badge-success' : 'badge-pending'}">${o.payment_status === 'paid' ? 'APPROVED' : 'UNAPPROVED'}</span></td>
       <td><span class="badge ${o.fulfilment_status === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.fulfilment_status)}</span></td>
       <td style="color: var(--text-dim); font-size: 0.74rem;">${new Date(o.created_at).toLocaleString()}</td>
     </tr>

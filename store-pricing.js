@@ -612,7 +612,6 @@ function renderAgentOrdersTable() {
                 </div>
             </div>
         `;
-    };
     const section = (title, rows, note) => rows.length ? `
         <div style="margin: 14px 0 6px; font-size: 12px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: .04em;">${title}</div>
         ${note ? `<div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">${note}</div>` : ''}
