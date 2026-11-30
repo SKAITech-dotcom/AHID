@@ -611,7 +611,7 @@ function renderAgentOrdersTable() {
     const section = (title, rows, note) => rows.length ? `
         <div style="margin: 14px 0 6px; font-size: 12px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: .04em;">${title}</div>
         ${note ? `<div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">${note}</div>` : ''}
-        ${rows.slice(0, 25).map(renderOrder).join('')}
+        ${rows.map(renderOrder).join('')}
     ` : '';
     ordersListEl.innerHTML = section('Approved / paid orders', approved, '')
         + section('Pending / not approved', unpaid, 'These historical records are kept for audit, but are not included in Customer Sales or Earnings.')
