@@ -1245,23 +1245,6 @@ async function loadStoredOrdersInternal() {
                 console.warn('Legacy wallet orders could not be read:', legacyError.message || legacyError);
             }
 
-            // Wallet-page Standard Data purchases are durable store_orders. Keep
-            // them in the same history so an order never disappears because it
-            // was submitted from agentWallet.html instead of the main dashboard.
-            let storeOrders = [];
-            try {
-                storeOrders = await fetchAllRows((from, to) => supabase
-                    .from('store_orders')
-                    .select('id, reference, short_code, product_label, network, recipient, customer_phone, platform_price, provider, provider_reference, provider_status, provider_state, provider_response, fulfilment_status, payment_status, admin_status, admin_status_note, created_at')
-                    .eq('agent_id', user.id)
-                    .eq('product_type', 'data_bundle')
-                    .in('payment_status', ['paid', 'refunded'])
-                    .order('created_at', { ascending: false })
-                    .range(from, to));
-            } catch (storeError) {
-                console.warn('Wallet store orders could not be read:', storeError.message || storeError);
-            }
-
             const remoteOrders = [];
             if (txData?.airtime) {
                 txData.airtime.forEach(o => {
@@ -1385,32 +1368,6 @@ async function loadStoredOrdersInternal() {
                     });
                 });
             }
-            if (storeOrders) {
-                storeOrders.forEach(o => {
-                    remoteOrders.push({
-                        id: o.reference || o.id,
-                        shortId: o.short_code || '',
-                        type: 'data',
-                        network: (o.network || '').toUpperCase(),
-                        phone: maskPhoneDisplay(o.recipient || o.customer_phone),
-                        package: `${o.product_label || 'Data bundle'} (GHS ${Number(o.platform_price || 0).toFixed(2)})`,
-                        systemStatus: o.fulfilment_status || (o.payment_status === 'paid' ? 'processing' : o.payment_status),
-                        manualStatus: o.admin_status || '',
-                        manualStatusNote: o.admin_status_note || '',
-                        status: o.admin_status || o.fulfilment_status || (o.payment_status === 'paid' ? 'processing' : o.payment_status),
-                        providerStatus: o.provider_status || o.provider_response?.lastProviderStatus || o.provider_response?.providerStatus || 'UNKNOWN',
-                        providerRef: o.provider_reference || '',
-                        repeatKind: 'data',
-                        repeatPhone: o.recipient || o.customer_phone,
-                        repeatNetwork: o.network,
-                        repeatVolumeMb: volumeFromBundleLabel(o.product_label),
-                        detailPhone: o.recipient || o.customer_phone,
-                        date: new Date(o.created_at).toLocaleDateString(),
-                        rawDate: o.created_at
-                    });
-                });
-            }
-
             if (remoteOrders.length > 0) {
                 // Sort all orders chronologically descending
                 remoteOrders.sort((a, b) => new Date(b.rawDate || 0).getTime() - new Date(a.rawDate || 0).getTime());

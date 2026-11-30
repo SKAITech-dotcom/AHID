@@ -582,14 +582,20 @@ function renderAgentOrdersTable() {
     const unpaid = agentOrders.filter((o) => String(o.payment_status || '').toLowerCase() !== 'paid');
     const renderOrder = (o) => {
         const date = o.created_at ? new Date(o.created_at).toLocaleString() : '';
+        const isApproved = String(o.payment_status || '').toLowerCase() === 'paid';
         const rawStatus = String(o.fulfilment_status || o.payment_status || 'pending').toLowerCase();
+        if (!isApproved) {
+            return renderOrderWithStatus(o, date, 'UNAPPROVED', '#d97706', '#fffbeb');
+        }
         const isSuccess = ['successful', 'completed', 'delivered', 'paid'].includes(rawStatus);
         const isFailed = rawStatus === 'failed';
         const statusLabel = isSuccess ? 'SUCCESSFUL' : (isFailed ? 'FAILED' : 'PROCESSING');
         const statusColor = isSuccess ? '#10b981' : (isFailed ? '#ef4444' : '#f59e0b');
         const statusBg = isSuccess ? '#ecfdf5' : (isFailed ? '#fef2f2' : '#fffbeb');
 
-        return `
+        return renderOrderWithStatus(o, date, statusLabel, statusColor, statusBg);
+    };
+    const renderOrderWithStatus = (o, date, statusLabel, statusColor, statusBg) => `
             <div class="store-list-item" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #e5e7eb;">
                 <div>
                     <div style="font-weight: 600; color: #1f2937;">
