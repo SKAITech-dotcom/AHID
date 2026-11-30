@@ -1759,7 +1759,7 @@ async function loadStoresData() {
   try {
     const [storesRes, ordersRes] = await Promise.all([
       supabase.from('agent_stores').select('id, agent_id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, phone, agent_code)').order('created_at', { ascending: false }),
-      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
+      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, provider_status, provider_state, last_status_checked_at, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
     ]);
 
     const stores = storesRes.data || [];
@@ -1842,7 +1842,7 @@ function renderStoreOrders(orders) {
   if (!tbody) return;
 
   if (!orders.length) {
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: var(--text-muted); padding: 16px;">No store orders recorded yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 16px;">No store orders recorded yet.</td></tr>';
     return;
   }
 
@@ -1857,6 +1857,7 @@ function renderStoreOrders(orders) {
       <td style="color: #60a5fa;">${money(o.platform_revenue)}</td>
       <td><span class="badge ${o.payment_status === 'paid' ? 'badge-success' : 'badge-pending'}">${o.payment_status === 'paid' ? 'APPROVED' : 'UNAPPROVED'}</span></td>
       <td><span class="badge ${o.fulfilment_status === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.fulfilment_status)}</span></td>
+      <td><span class="badge ${o.provider_state === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(String(o.provider_state || o.provider_status || 'UNKNOWN').toUpperCase())}</span></td>
       <td style="color: var(--text-dim); font-size: 0.74rem;">${new Date(o.created_at).toLocaleString()}</td>
     </tr>
   `).join('');

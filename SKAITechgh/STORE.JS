@@ -593,10 +593,11 @@ function renderAgentOrdersTable() {
         const statusLabel = isSuccess ? 'SUCCESSFUL' : (isFailed ? 'FAILED' : 'PROCESSING');
         const statusColor = isSuccess ? '#10b981' : (isFailed ? '#ef4444' : '#f59e0b');
         const statusBg = isSuccess ? '#ecfdf5' : (isFailed ? '#fef2f2' : '#fffbeb');
+        const providerLabel = String(o.provider_state || o.provider_status || '').trim().toUpperCase();
 
-        return renderOrderWithStatus(o, date, statusLabel, statusColor, statusBg);
+        return renderOrderWithStatus(o, date, statusLabel, statusColor, statusBg, providerLabel);
     };
-    const renderOrderWithStatus = (o, date, statusLabel, statusColor, statusBg) => `
+    const renderOrderWithStatus = (o, date, statusLabel, statusColor, statusBg, providerLabel = '') => `
             <div class="store-list-item" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #e5e7eb;">
                 <div>
                     <div style="font-weight: 600; color: #1f2937;">
@@ -610,6 +611,7 @@ function renderAgentOrdersTable() {
                     <span style="font-size: 11px; font-weight: 700; color: ${statusColor}; background: ${statusBg}; padding: 2px 7px; border-radius: 9999px;">
                         ${statusLabel}
                     </span>
+                    ${providerLabel ? `<small style="display: block; margin-top: 4px; color: #64748b;">Provider: ${escapeHtml(providerLabel)}</small>` : ''}
                 </div>
             </div>
         `;
@@ -641,9 +643,12 @@ async function loadStoreOverview() {
     }
 
     try {
+        await supabase.functions.invoke('sync-agent-data-order', { body: {} }).catch((syncError) => {
+            console.warn('Live store order sync notice:', syncError);
+        });
         const { data, error } = await supabase
             .from('store_orders')
-            .select('id, reference, recipient, product_label, sale_amount, agent_earning, fulfilment_status, payment_status, commission_credited, created_at')
+            .select('id, reference, recipient, product_label, sale_amount, agent_earning, fulfilment_status, payment_status, commission_credited, provider_status, provider_state, last_status_checked_at, created_at')
             .eq('agent_id', currentAgentData.id)
             .order('created_at', { ascending: false });
 
