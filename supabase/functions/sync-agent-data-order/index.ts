@@ -246,6 +246,10 @@ async function syncStoreDataOrders(
     .select('id, reference, short_code, agent_id, network, product_ref, product_label, platform_price, refund_amount, wallet_debited, payment_status, fulfilment_status, admin_status, commission_credited, meta, provider, provider_reference, provider_response, created_at')
     .eq('agent_id', agentId)
     .eq('product_type', 'data_bundle')
+    // Customer storefront orders must not be reconciled or dispatched until
+    // the gateway has confirmed payment. Keep these rows visible in the
+    // storefront overview, but outside the provider-status queue.
+    .eq('payment_status', 'paid')
     .or('fulfilment_status.in.(pending,processing,successful),admin_status.not.is.null')
     .order('created_at', { ascending: true })
     .limit(MAX_ORDERS_PER_SYNC);
@@ -611,26 +615,9 @@ async function syncLegacyPublicDataOrders(
         payload: live?.payload,
       });
 
-      // Only refund if provider explicitly failed
-      if (nextStatus === 'failed' && order.agent_id) {
-        await refundWallet(
-          order.agent_id,
-          String(order.payment_reference),
-          Number(order.sale_amount),
-          `Standard data bundle rejected by provider: ${live?.status || 'Failed'}`,
-        ).then(() => recordProviderRefund({
-          orderType: 'public_data_orders',
-          orderId: String(order.id),
-          agentId: String(order.agent_id),
-          amount: Number(order.sale_amount),
-          internalReference: String(order.payment_reference),
-          provider,
-          providerOrderId: live?.providerOrderId || providerOrderId || null,
-          providerReference: String(order.provider_reference || live?.providerOrderId || ''),
-          reason: `Standard data bundle rejected by provider: ${live?.status || 'Failed'}`,
-          metadata: { providerStatus: live?.status, providerState: live?.state },
-        })).catch((err) => console.error('Standard data refund/audit failed:', err));
-      }
+      // public_data_orders are gateway-funded customer purchases. Never
+      // refund an agent wallet from this legacy reconciliation path; customer
+      // refunds belong to the payment verification flow.
     } else if (live?.status) {
       // Still in progress: update provider_response timestamp
       await supabase

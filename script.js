@@ -1226,6 +1226,7 @@ async function loadStoredOrdersInternal() {
                 .from('public_data_orders')
                 .select('id, payment_reference, short_code, provider_reference, provider_status, provider_state, network_type, customer_name, customer_phone, volume_mb, sale_amount, status, admin_status, admin_status_note, provider_response, created_at')
                 .eq('agent_id', user.id)
+                .neq('status', 'pending_payment')
                 .order('created_at', { ascending: false })
                 .range(from, to));
 
@@ -1254,6 +1255,7 @@ async function loadStoredOrdersInternal() {
                     .select('id, reference, short_code, product_label, network, recipient, customer_phone, platform_price, provider, provider_reference, provider_status, provider_state, provider_response, fulfilment_status, payment_status, admin_status, admin_status_note, created_at')
                     .eq('agent_id', user.id)
                     .eq('product_type', 'data_bundle')
+                    .in('payment_status', ['paid', 'refunded'])
                     .order('created_at', { ascending: false })
                     .range(from, to));
             } catch (storeError) {

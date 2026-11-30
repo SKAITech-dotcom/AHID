@@ -29,7 +29,7 @@ Deno.serve(async (request) => {
           .select('id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, agent_code)')
           .order('created_at', { ascending: false }),
         admin.from('store_orders')
-          .select('store_id, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status'),
+          .select('store_id, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, commission_credited'),
         admin.from('agent_payouts')
           .select('id, agent_id, amount, status, method, reference, admin_note, account_snapshot, requested_at, paid_at, commission_debited, disbursement_reference, agents(full_name, agent_code)')
           .order('requested_at', { ascending: false })
@@ -47,8 +47,8 @@ Deno.serve(async (request) => {
         if (row.fulfilment_status === 'successful') entry.delivered += 1;
         if (row.payment_status === 'paid') {
           entry.sales += Number(row.sale_amount || 0);
-          entry.earnings += Number(row.agent_earning || 0);
-          entry.revenue += Number(row.platform_revenue || 0);
+          if (row.commission_credited === true) entry.earnings += Number(row.agent_earning || 0);
+          if (row.fulfilment_status === 'successful') entry.revenue += Number(row.platform_revenue || 0);
         }
         stats.set(key, entry);
       }

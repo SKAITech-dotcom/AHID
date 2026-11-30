@@ -539,7 +539,9 @@ function updateOverviewStats(rows) {
     const delivered = list.filter((r) => ['successful', 'delivered', 'completed'].includes(String(r.fulfilment_status).toLowerCase())).length;
     const paid = list.filter((r) => String(r.payment_status).toLowerCase() === 'paid');
     const sales = paid.reduce((sum, r) => sum + Number(r.sale_amount || 0), 0);
-    const earnings = paid.reduce((sum, r) => sum + Number(r.agent_earning || 0), 0);
+    const earnings = paid
+        .filter((r) => r.commission_credited === true)
+        .reduce((sum, r) => sum + Number(r.agent_earning || 0), 0);
 
     const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     setText('statOrders', String(list.length));
@@ -577,7 +579,9 @@ function renderAgentOrdersTable() {
         return;
     }
 
-    ordersListEl.innerHTML = agentOrders.slice(0, 25).map(o => {
+    const approved = agentOrders.filter((o) => String(o.payment_status || '').toLowerCase() === 'paid');
+    const unpaid = agentOrders.filter((o) => String(o.payment_status || '').toLowerCase() !== 'paid');
+    const renderOrder = (o) => {
         const date = o.created_at ? new Date(o.created_at).toLocaleString() : '';
         const rawStatus = String(o.fulfilment_status || o.payment_status || 'pending').toLowerCase();
         const isSuccess = ['successful', 'completed', 'delivered', 'paid'].includes(rawStatus);
@@ -603,7 +607,15 @@ function renderAgentOrdersTable() {
                 </div>
             </div>
         `;
-    }).join('');
+    };
+    const section = (title, rows, note) => rows.length ? `
+        <div style="margin: 14px 0 6px; font-size: 12px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: .04em;">${title}</div>
+        ${note ? `<div style="font-size: 12px; color: #64748b; margin-bottom: 4px;">${note}</div>` : ''}
+        ${rows.slice(0, 25).map(renderOrder).join('')}
+    ` : '';
+    ordersListEl.innerHTML = section('Approved / paid orders', approved, '')
+        + section('Pending / not approved', unpaid, 'These historical records are kept for audit, but are not included in Customer Sales or Earnings.')
+        || '<div style="padding: 12px; color: #64748b; text-align: center;">No store orders found.</div>';
 }
 
 async function loadStoreOverview() {
@@ -626,7 +638,7 @@ async function loadStoreOverview() {
     try {
         const { data, error } = await supabase
             .from('store_orders')
-            .select('id, reference, recipient, bundle_title, sale_amount, agent_earning, fulfilment_status, payment_status, created_at')
+            .select('id, reference, recipient, bundle_title, sale_amount, agent_earning, fulfilment_status, payment_status, commission_credited, created_at')
             .eq('agent_id', currentAgentData.id)
             .order('created_at', { ascending: false });
 
