@@ -594,7 +594,7 @@ function renderAgentOrdersTable() {
             <div class="store-list-item" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #e5e7eb;">
                 <div>
                     <div style="font-weight: 600; color: #1f2937;">
-                        ${escapeHtml(o.bundle_title || 'Data Bundle')} 
+                        ${escapeHtml(o.product_label || 'Data Bundle')} 
                         <span style="color: #6b7280; font-weight: normal; font-size: 13px;">(${escapeHtml(o.recipient || 'N/A')})</span>
                     </div>
                     <small style="color: #9ca3af; font-family: monospace;">Ref: <code>${escapeHtml(o.reference || o.id)}</code> &bull; ${escapeHtml(date)}</small>
@@ -638,7 +638,7 @@ async function loadStoreOverview() {
     try {
         const { data, error } = await supabase
             .from('store_orders')
-            .select('id, reference, recipient, bundle_title, sale_amount, agent_earning, fulfilment_status, payment_status, commission_credited, created_at')
+            .select('id, reference, recipient, product_label, sale_amount, agent_earning, fulfilment_status, payment_status, commission_credited, created_at')
             .eq('agent_id', currentAgentData.id)
             .order('created_at', { ascending: false });
 
