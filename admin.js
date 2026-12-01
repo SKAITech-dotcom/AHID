@@ -892,18 +892,12 @@ function renderDataOrders(orders) {
 
     const providerBadge = `<span class="badge ${String(o.provider || '').toLowerCase().includes('grand') ? 'badge-primary' : 'badge-network'}">${escapeHtml(o.provider || 'Swift')}</span>`;
 
-    const statusOptions = [
-      ['Processing', 'Processing'],
-      ['Completed', 'Successful'],
-      ['Cancelled', 'Failed'],
-    ].map(([value, label]) => `<option value="${value}"${r.status === value ? ' selected' : ''}>${label}</option>`).join('');
-    let actions = `<select class="form-select" style="min-width:125px;" onchange="updateAfaStatus('${escapeHtml(r.id)}', this.value)" aria-label="Assign AFA status">${statusOptions}</select>`;
     if (o.kind === 'legacy') {
       actions = '<span style="color: var(--text-dim); font-size: 0.75rem;">Recorded wallet order</span>';
     } else if (isCancelled) {
       actions = `<span class="badge badge-failed" style="opacity: 0.8;"><i class="fa-solid fa-ban"></i> Cancelled</span>`;
     } else if (isPending) {
-      actions = `
+      actions += `
         <div style="display: flex; gap: 4px;">
           <button class="btn btn-secondary btn-sm" onclick="syncOrderStatus('${o.kind}', '${o.id}')" title="Sync live status with provider">
             <i class="fa-solid fa-arrows-rotate"></i> Sync
@@ -2661,7 +2655,12 @@ function renderAfaRegistrations(records) {
       ? '<span class="badge badge-failed"><i class="fa-solid fa-ban"></i> Cancelled</span>'
       : '<span class="badge badge-pending"><i class="fa-solid fa-clock"></i> ' + escapeHtml(r.status || 'Pending') + '</span>';
 
-    let actions = '';
+    const statusOptions = [
+      ['Processing', 'Processing'],
+      ['Completed', 'Successful'],
+      ['Cancelled', 'Failed'],
+    ].map(([value, label]) => `<option value="${value}"${r.status === value ? ' selected' : ''}>${label}</option>`).join('');
+    let actions = `<select class="form-select" style="min-width:125px;" onchange="updateAfaStatus('${escapeHtml(r.id)}', this.value)" aria-label="Assign AFA status">${statusOptions}</select>`;
     if (isPending) {
       actions = `
         <div style="display: flex; gap: 4px;">
