@@ -2699,7 +2699,10 @@ async function updateAfaStatus(registrationId, status) {
       body: { action: 'update-afa-status', registrationId, status },
       headers: { Authorization: `Bearer ${session?.access_token || ''}` },
     });
-    if (result.error || result.data?.error) throw new Error(result.data?.error || result.error?.message || 'Unable to update AFA status.');
+    if (result.error || result.data?.error) {
+      const functionError = result.error ? await readFunctionError(result.error) : null;
+      throw new Error(result.data?.error || functionError?.message || result.error?.message || 'Unable to update AFA status.');
+    }
     showToast('AFA status saved and will appear in the agent portal.', 'success');
     await loadAfaData();
   } catch (error) {

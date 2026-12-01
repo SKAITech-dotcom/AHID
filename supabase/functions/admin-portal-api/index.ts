@@ -2338,18 +2338,18 @@ Deno.serve(async (request) => {
     // ACTION: ADMIN-ASSIGN AFA STATUS (REFLECTED IN THE AGENT PORTAL)
     if (action === 'update-afa-status') {
       const registrationId = String(body.registrationId || '').trim();
+      const reference = String(body.reference || '').trim();
       const status = String(body.status || '').trim();
       const allowedStatuses = new Set(['Processing', 'Completed', 'Cancelled']);
-      if (!registrationId || !allowedStatuses.has(status)) {
+      if ((!registrationId && !reference) || !allowedStatuses.has(status)) {
         return json({ error: 'Choose Processing, Successful, or Failed.' }, 400);
       }
 
-      const { data, error } = await admin
+      let updateQuery = admin
         .from('afa_registrations')
-        .update({ status, updated_at: new Date().toISOString() })
-        .eq('id', registrationId)
-        .select('id, reference, status, provider_response, updated_at')
-        .single();
+        .update({ status, updated_at: new Date().toISOString() });
+      updateQuery = registrationId ? updateQuery.eq('id', registrationId) : updateQuery.eq('reference', reference);
+      const { data, error } = await updateQuery.select('id, reference, status, provider_response, updated_at').single();
       if (error) throw error;
       return json({ success: true, registration: data });
     }
