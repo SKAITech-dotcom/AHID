@@ -994,7 +994,6 @@ function openOrderDetails(order) {
     const subtitle = document.getElementById('orderDetailsSubtitle');
     const repeatButton = document.getElementById('repeatOrderButton');
     const hint = document.getElementById('repeatOrderHint');
-    const editor = document.getElementById('repeatOrderEditor');
     const reportButton = document.getElementById('reportOrderButton');
     if (!modal || !body || !order) return;
 
@@ -1028,19 +1027,6 @@ function openOrderDetails(order) {
     if (hint) hint.textContent = canRepeat
         ? 'Repeat uses the saved order details. Your wallet is checked and charged by the same protected purchase path before provider delivery starts.'
         : 'Repeat is unavailable because this older order is missing the details required for a safe duplicate.';
-    if (editor) {
-        const network = String(order.repeatNetwork || '').toLowerCase();
-        const networkOptions = ['mtn', 'telecel', 'at', 'airteltigo'].map((value) => `<option value="${value}" ${network === value ? 'selected' : ''}>${value === 'at' || value === 'airteltigo' ? 'AirtelTigo' : value.toUpperCase()}</option>`).join('');
-        if (repeatKind === 'data') {
-            editor.innerHTML = `<label>Recipient phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatPhone || '')}" inputmode="numeric"></label><label>Network<select id="repeatEditNetwork">${networkOptions}</select></label><label>Bundle size (MB)<input id="repeatEditVolume" type="number" min="1" step="1" value="${Number(order.repeatVolumeMb || 0)}"></label>`;
-        } else if (repeatKind === 'airtime') {
-            editor.innerHTML = `<label>Recipient phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatPhone || '')}" inputmode="numeric"></label><label>Network<select id="repeatEditNetwork">${networkOptions}</select></label><label>Amount (GHS)<input id="repeatEditAmount" type="number" min="0.01" step="0.01" value="${Number(order.repeatAmount || 0).toFixed(2)}"></label>`;
-        } else if (repeatKind === 'utility') {
-            editor.innerHTML = `<label>Customer phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatCustomerPhone || '')}" inputmode="numeric"></label><label>Account number<input id="repeatEditAccount" value="${escapeOrderCell(order.repeatAccountNumber || '')}"></label><label>Amount (GHS)<input id="repeatEditAmount" type="number" min="0.01" step="0.01" value="${Number(order.repeatAmount || 0).toFixed(2)}"></label>`;
-        } else {
-            editor.innerHTML = '<p style="margin:0;color:#64748b;font-size:.82rem;">This older order has no editable purchase details.</p>';
-        }
-    }
     if (reportButton) reportButton.style.display = order.sourceOrderId ? 'inline-flex' : 'none';
     modal.style.display = 'flex';
 }
@@ -1055,11 +1041,11 @@ async function repeatSelectedOrder() {
     const order = selectedOrderForDetails;
     const repeatKind = order?.repeatKind || order?.type;
     if (!order || !['data', 'airtime', 'utility'].includes(repeatKind)) return;
-    const phone = String(document.getElementById('repeatEditPhone')?.value || order.repeatPhone || order.repeatCustomerPhone || '').replace(/[\s()-]/g, '');
-    const networkType = String(document.getElementById('repeatEditNetwork')?.value || order.repeatNetwork || '').toLowerCase();
-    const editedVolume = Number(document.getElementById('repeatEditVolume')?.value || order.repeatVolumeMb);
-    const editedAmount = Number(document.getElementById('repeatEditAmount')?.value || order.repeatAmount);
-    const editedAccount = String(document.getElementById('repeatEditAccount')?.value || order.repeatAccountNumber || '').trim();
+    const phone = String(order.repeatPhone || order.repeatCustomerPhone || '').replace(/[\s()-]/g, '');
+    const networkType = String(order.repeatNetwork || '').toLowerCase();
+    const editedVolume = Number(order.repeatVolumeMb);
+    const editedAmount = Number(order.repeatAmount);
+    const editedAccount = String(order.repeatAccountNumber || '').trim();
     const prefixes = { mtn: ['024', '025', '053', '054', '055', '059'], telecel: ['020', '050'], at: ['026', '027', '056', '057'], airteltigo: ['026', '027', '056', '057'] };
     if (repeatKind !== 'utility') {
         if (!/^0\d{9}$/.test(phone)) return alert('The saved recipient number is not valid. Open a new order instead.');

@@ -146,10 +146,9 @@
         <button type="button" onclick="closeOrderDetails()" aria-label="Close order details" style="border:0;background:#f1f5f9;border-radius:8px;padding:7px 10px;cursor:pointer;">×</button>
       </div>
       <div id="orderDetailsBody" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0;color:#334155;font-size:.88rem;"></div>
-      <div id="repeatOrderEditor" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 14px;color:#334155;font-size:.82rem;"></div>
       <div style="display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;">
         <button type="button" class="pill-btn" onclick="closeOrderDetails()">Close</button>
-        <button type="button" id="reportOrderButton" class="pill-btn" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;" onclick="reportSelectedOrder()">Report order</button>
+        <button type="button" id="reportOrderButton" class="pill-btn" style="background:#b91c1c;color:#fff;border:1px solid #b91c1c;" onclick="reportSelectedOrder()">Report order</button>
         <button type="button" id="repeatOrderButton" class="pill-btn" style="background:#2563eb;color:#fff;border:0;" onclick="repeatSelectedOrder()">Repeat this order</button>
       </div>
       <p id="repeatOrderHint" style="margin:12px 0 0;color:#64748b;font-size:.76rem;"></p>
