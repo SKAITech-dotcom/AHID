@@ -288,7 +288,7 @@ async function loadAfaRequests(filterQuery = '') {
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500;">${escapeHtml(providerStatus)}</span>
+                <span style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500;">GrandTech: ${escapeHtml(providerStatus)}</span>
                 <span style="font-size: 12px; color: #9ca3af;">Updated ${new Date(item.updated_at || item.created_at).toLocaleString()}</span>
             </div>
         `;

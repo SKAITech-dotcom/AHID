@@ -32,7 +32,10 @@ Deno.serve(async (request) => {
       return json({ registrations: (data || []).map((row) => ({
         ...row,
         provider_status: row.provider_response && typeof row.provider_response === 'object'
-          ? (row.provider_response as Record<string, unknown>).lastProviderStatus || null
+          ? (() => {
+            const response = row.provider_response as Record<string, unknown>;
+            return response.lastProviderStatus || response.status || response.Status || response.state || null;
+          })()
           : null,
       })) });
     }

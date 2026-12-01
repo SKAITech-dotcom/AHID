@@ -1183,7 +1183,13 @@ function updateTransactionSummary(orders) {
  * an order from Processing to Completed (or refunds it when it fails) instead of
  * guessing. Failures are non-fatal: the page still renders from the database.
  */
-async function syncAgentDataOrders() {
+async function syncAgentDataOrders({ force = false } = {}) {
+    const syncCacheKey = 'skaitechAgentDataProviderSyncAt';
+    const syncTtlMs = 30000;
+    if (!force) {
+        const lastSync = Number(sessionStorage.getItem(syncCacheKey) || 0);
+        if (lastSync > 0 && Date.now() - lastSync < syncTtlMs) return;
+    }
     try {
         const session = await getValidAgentSession();
         if (!session) return;
@@ -1191,7 +1197,11 @@ async function syncAgentDataOrders() {
             body: {},
             headers: { Authorization: `Bearer ${session.access_token}` }
         });
-        if (error) console.warn('Data order sync did not complete:', error.message || error);
+        if (error) {
+            console.warn('Data order sync did not complete:', error.message || error);
+            return;
+        }
+        sessionStorage.setItem(syncCacheKey, String(Date.now()));
     } catch (error) {
         console.warn('Data order sync could not run:', error);
     }
