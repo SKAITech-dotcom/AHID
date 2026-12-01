@@ -47,7 +47,7 @@ Deno.serve(async (request) => {
       if (error) throw error;
       return json({ registrations: (data || []).map((row) => ({
         ...row,
-        provider_status: providerStatusFromResponse(row.provider_response),
+        provider_status: providerStatusFromResponse(row.provider_response) || row.status || null,
       })) });
     }
 
@@ -95,7 +95,7 @@ Deno.serve(async (request) => {
             occupation,
             price_id: providerPriceId,
             amount: feeAmount,
-            status: 'Pending',
+            status: 'Processing',
             source: 'agent',
             created_by: user.id,
           })
