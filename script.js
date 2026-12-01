@@ -999,7 +999,6 @@ function openOrderDetails(order) {
 
     const orderCode = fiveCharacterOrderCode(order.shortId || order.id);
     const recipient = order.detailPhone || order.repeatPhone || order.phone || '—';
-    const providerStatus = safeProviderStatus(order.providerStatus, 'UNKNOWN');
     const detailRows = [
         ['Order ID', `#${orderCode}`],
         ['Service', serviceLabel(order.type)],
@@ -1007,12 +1006,11 @@ function openOrderDetails(order) {
         ['Recipient', recipient],
         ['Status', ORDER_STATUS_LABELS[normalizeOrderStatus(order.status)]],
         ['System status', ORDER_STATUS_LABELS[normalizeOrderStatus(order.systemStatus || order.status)] || order.systemStatus || order.status || '—'],
-        ['Provider status', providerStatus],
         ['Provider reference', order.providerRef || 'Not assigned yet'],
         ['Date', order.date || '—'],
     ];
     if (order.manualStatusNote) detailRows.push(['Admin note', order.manualStatusNote]);
-    body.innerHTML = detailRows.map(([label, value]) => `<div><small style="display:block;color:#94A3B8;font-size:.72rem;margin-bottom:3px;">${escapeOrderCell(label)}</small><strong style="color:#F8FAFC;">${escapeOrderCell(value)}</strong></div>`).join('');
+    body.innerHTML = detailRows.map(([label, value]) => `<div style="min-width:0;"><small style="display:block;color:#94A3B8;font-size:.72rem;margin-bottom:3px;">${escapeOrderCell(label)}</small><strong style="color:#F8FAFC;overflow-wrap:anywhere;word-break:break-word;">${escapeOrderCell(value)}</strong></div>`).join('');
     if (subtitle) subtitle.textContent = 'Live status is checked from the provider before this view is refreshed.';
 
     const repeatKind = order.repeatKind || order.type;

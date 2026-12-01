@@ -150,17 +150,6 @@ function closeAddAfaModal() {
     showAfaFormMessage();
 }
 
-async function setAfaStatus(reference, status) {
-    const { data, error } = await supabase.functions.invoke('manage-afa-registrations', {
-        body: { action: 'update_status', reference, status }
-    });
-    if (error || data?.error) {
-        alert(data?.error || error?.message || 'Unable to update status. Please try again.');
-        return;
-    }
-    await loadAfaRequests();
-}
-
 // Save a new AFA registration
 async function submitNewAfa() {
     if (!validateAfaStep(1)) {
@@ -287,9 +276,7 @@ async function loadAfaRequests(filterQuery = '') {
         const card = document.createElement('div');
         card.style.cssText = "background: #fdfdfd; border: 1px solid #eaeaea; padding: 15px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;";
 
-        const statusOptions = ['Pending', 'Processing', 'Completed', 'Cancelled']
-            .map(s => `<option value="${s}"${s === item.status ? ' selected' : ''}>${s}</option>`)
-            .join('');
+        const providerStatus = item.provider_status || 'WAITING FOR PROVIDER';
 
         card.innerHTML = `
             <div>
@@ -301,10 +288,7 @@ async function loadAfaRequests(filterQuery = '') {
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 12px;">
-                <select onchange="setAfaStatus('${item.reference}', this.value)" style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500; border: none; cursor: pointer;">
-                    ${statusOptions}
-                </select>
-                <span style="font-size: 12px; color: #475569;">Provider: ${escapeHtml(item.provider_status || 'WAITING')}</span>
+                <span style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500;">${escapeHtml(providerStatus)}</span>
                 <span style="font-size: 12px; color: #9ca3af;">Updated ${new Date(item.updated_at || item.created_at).toLocaleString()}</span>
             </div>
         `;
@@ -365,5 +349,4 @@ window.previousAfaStep = previousAfaStep;
 window.submitNewAfa = submitNewAfa;
 window.filterAfaList = filterAfaList;
 window.loadAfaRequests = loadAfaRequests;
-window.setAfaStatus = setAfaStatus;
 window.trackMyAfa = trackMyAfa;

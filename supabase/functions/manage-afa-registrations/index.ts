@@ -4,7 +4,6 @@ import { chargeWallet, refundWallet } from '../_shared/wallet.ts';
 import { submitAfaRegistration } from '../_shared/afaProvider.ts';
 import { requireSystemServiceAvailable } from '../_shared/systemControls.ts';
 
-const VALID_STATUSES = ['Pending', 'Processing', 'Completed', 'Cancelled'];
 const AFA_SELECT = 'id, reference, full_name, phone, town, id_type, id_number, occupation, price_id, amount, status, source, created_at, updated_at, provider_reference, provider_response, failure_reason';
 
 Deno.serve(async (request) => {
@@ -138,24 +137,6 @@ Deno.serve(async (request) => {
           walletBalance,
           registration: updated ?? registration,
         }, 201);
-      }
-
-      if (action === 'update_status') {
-        const reference = String(body.reference || '').trim();
-        const status = String(body.status || '').trim();
-        if (!reference || !VALID_STATUSES.includes(status)) {
-          return json({ error: 'A valid reference and status are required.' }, 400);
-        }
-
-        const { data, error: updateError } = await admin
-          .from('afa_registrations')
-          .update({ status, updated_at: new Date().toISOString() })
-          .eq('reference', reference)
-          .select(AFA_SELECT)
-          .single();
-
-        if (updateError) throw updateError;
-        return json({ registration: data });
       }
 
       return json({ error: 'Unknown action.' }, 400);
