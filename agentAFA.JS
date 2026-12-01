@@ -268,15 +268,15 @@ async function loadAfaRequests(filterQuery = '') {
 
     filtered.forEach(item => {
         // Status badge color coding
-        let badgeColor = '#f59e0b'; // Pending (Yellow/Orange)
-        if (item.status === 'Completed') badgeColor = '#10b981'; // Green
-        else if (item.status === 'Processing') badgeColor = '#3b82f6'; // Blue
-        else if (item.status === 'Cancelled') badgeColor = '#ef4444'; // Red
+        const providerStatus = String(item.provider_status || 'No GrandTech status received yet');
+        const normalizedProviderStatus = providerStatus.toLowerCase();
+        let badgeColor = '#f59e0b';
+        if (/success|complete|approved|delivered|confirmed/.test(normalizedProviderStatus)) badgeColor = '#10b981';
+        else if (/fail|reject|cancel|declin|error/.test(normalizedProviderStatus)) badgeColor = '#ef4444';
+        else if (/process|submit|queue|pending|receive|initiated/.test(normalizedProviderStatus)) badgeColor = '#3b82f6';
 
         const card = document.createElement('div');
         card.style.cssText = "background: #fdfdfd; border: 1px solid #eaeaea; padding: 15px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;";
-
-        const providerStatus = item.provider_status || 'WAITING FOR PROVIDER';
 
         card.innerHTML = `
             <div>
@@ -322,14 +322,13 @@ async function trackMyAfa() {
         result.innerHTML = '<strong>No AFA order matched that reference or phone number.</strong>';
         return;
     }
-    const status = String(item.status || 'Processing');
-    const providerStatus = String(item.provider_status || status);
-    const statusColor = status === 'Completed' ? '#047857' : status === 'Cancelled' ? '#b91c1c' : '#1d4ed8';
+        const providerStatus = String(item.provider_status || 'Awaiting GrandTech status');
+        const normalizedProviderStatus = providerStatus.toLowerCase();
+        const statusColor = /success|complete|approved|delivered|confirmed/.test(normalizedProviderStatus) ? '#047857' : /fail|reject|cancel|declin|error/.test(normalizedProviderStatus) ? '#b91c1c' : '#1d4ed8';
     result.innerHTML = `
       <div><strong>Reference:</strong> ${escapeHtml(item.reference || '—')}</div>
-      <div><strong>Provider reference:</strong> ${escapeHtml(item.provider_reference || 'Waiting for provider')}</div>
-      <div><strong>Status:</strong> <span style="color: ${statusColor}; font-weight: 800;">${escapeHtml(status)}</span></div>
-      <div><strong>Live provider status:</strong> <span style="font-weight: 800;">${escapeHtml(providerStatus)}</span></div>
+      <div><strong>Provider reference:</strong> ${escapeHtml(item.provider_reference || 'Not assigned yet')}</div>
+      <div><strong>GrandTech live status:</strong> <span style="color: ${statusColor}; font-weight: 800;">${escapeHtml(providerStatus)}</span></div>
       <div><strong>Last updated:</strong> ${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString())}</div>
       ${item.failure_reason ? `<div style="color: #b91c1c; margin-top: 5px;"><strong>Reason:</strong> ${escapeHtml(item.failure_reason)}</div>` : ''}
     `;

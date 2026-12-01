@@ -6,6 +6,22 @@ import { requireSystemServiceAvailable } from '../_shared/systemControls.ts';
 
 const AFA_SELECT = 'id, reference, full_name, phone, town, id_type, id_number, occupation, price_id, amount, status, source, created_at, updated_at, provider_reference, provider_response, failure_reason';
 
+function providerStatusFromResponse(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const containers: Record<string, unknown>[] = [value as Record<string, unknown>];
+  for (const key of ['data', 'result', 'payload', 'registration']) {
+    const nested = (value as Record<string, unknown>)[key];
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) containers.push(nested as Record<string, unknown>);
+  }
+  for (const container of containers) {
+    for (const key of ['lastProviderStatus', 'status', 'Status', 'state', 'State']) {
+      const status = container[key];
+      if (status !== undefined && status !== null && String(status).trim()) return String(status).trim();
+    }
+  }
+  return null;
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return corsPreflight();
 
@@ -31,12 +47,7 @@ Deno.serve(async (request) => {
       if (error) throw error;
       return json({ registrations: (data || []).map((row) => ({
         ...row,
-        provider_status: row.provider_response && typeof row.provider_response === 'object'
-          ? (() => {
-            const response = row.provider_response as Record<string, unknown>;
-            return response.lastProviderStatus || response.status || response.Status || response.state || null;
-          })()
-          : null,
+        provider_status: providerStatusFromResponse(row.provider_response),
       })) });
     }
 

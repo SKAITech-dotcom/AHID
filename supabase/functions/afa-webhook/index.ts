@@ -45,6 +45,20 @@ function mapStatus(raw: unknown): { status: string; failure: string | null } {
   return { status: 'Processing', failure: null };
 }
 
+function firstProviderValue(body: Record<string, unknown>, keys: string[]): unknown {
+  const containers: Record<string, unknown>[] = [body];
+  for (const key of ['data', 'result', 'payload', 'registration']) {
+    const value = body[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) containers.push(value as Record<string, unknown>);
+  }
+  for (const container of containers) {
+    for (const key of keys) {
+      if (container[key] !== undefined && container[key] !== null && String(container[key]).trim()) return container[key];
+    }
+  }
+  return null;
+}
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -83,12 +97,15 @@ Deno.serve(async (req) => {
     return json({ success: false, error: 'Invalid JSON body' }, 400);
   }
 
-  const afaId = String(body.afaId ?? body.afa_id ?? '').trim();
-  const rawStatus = body.status;
-  const updatedAt = body.updatedAt ?? body.updated_at ?? null;
+  const afaId = String(firstProviderValue(body, ['afaId', 'afa_id', 'providerReference', 'provider_reference', 'transactionId', 'id']) || '').trim();
+  const rawStatus = firstProviderValue(body, ['status', 'Status', 'state', 'State']);
+  const updatedAt = firstProviderValue(body, ['updatedAt', 'updated_at', 'timestamp']) || null;
 
   if (!afaId) {
     return json({ success: false, error: 'Missing afaId' }, 400);
+  }
+  if (rawStatus === null) {
+    return json({ success: false, error: 'Missing provider status' }, 400);
   }
 
   if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
