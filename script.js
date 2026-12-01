@@ -1012,7 +1012,7 @@ function openOrderDetails(order) {
         ['Date', order.date || '—'],
     ];
     if (order.manualStatusNote) detailRows.push(['Admin note', order.manualStatusNote]);
-    body.innerHTML = detailRows.map(([label, value]) => `<div><small style="display:block;color:#64748b;font-size:.72rem;margin-bottom:3px;">${escapeOrderCell(label)}</small><strong>${escapeOrderCell(value)}</strong></div>`).join('');
+    body.innerHTML = detailRows.map(([label, value]) => `<div><small style="display:block;color:#94A3B8;font-size:.72rem;margin-bottom:3px;">${escapeOrderCell(label)}</small><strong style="color:#F8FAFC;">${escapeOrderCell(value)}</strong></div>`).join('');
     if (subtitle) subtitle.textContent = 'Live status is checked from the provider before this view is refreshed.';
 
     const repeatKind = order.repeatKind || order.type;
