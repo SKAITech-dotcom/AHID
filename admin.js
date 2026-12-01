@@ -410,6 +410,7 @@ function switchSection(sectionId) {
 
   const titles = {
     'data-module': { title: 'Data Bundles', sub: 'Agent dashboard bundles with Swift / GrandTech fulfilment' },
+    'reported-orders-module': { title: 'Reported Orders', sub: 'Review order issues reported by agents' },
     'system-control-module': { title: 'System Control', sub: 'Central service availability, data stock, and provider API routing' },
     'qr-code-module': { title: 'QR Code', sub: 'Whole-system QR code and scan analytics' },
     'airtime-module': { title: 'Airtime Dispatch Management', sub: 'Hubtel Commission Services [POS: 002040687] network top-up dispatch' },
@@ -449,6 +450,7 @@ async function refreshActiveSection() {
 
   try {
     if (activeSection === 'data-module') await loadDataModuleData();
+    else if (activeSection === 'reported-orders-module') await loadReportedOrdersData();
     else if (activeSection === 'system-control-module') await loadSystemControlData();
     else if (activeSection === 'qr-code-module') await loadSystemQrStats();
     else if (activeSection === 'airtime-module') await loadAirtimeData();
@@ -469,6 +471,47 @@ async function refreshActiveSection() {
     if (icon) setTimeout(() => icon.classList.remove('fa-spin'), 400);
     activeSectionRefreshInProgress = false;
   }
+}
+
+// -----------------------------------------------------------------------------
+// MODULE: REPORTED ORDERS
+// -----------------------------------------------------------------------------
+async function loadReportedOrdersData() {
+  const tbody = document.getElementById('reportedOrdersTbody');
+  if (!tbody) return;
+  try {
+    const [{ data: reports, error }, { data: agents }] = await Promise.all([
+      supabase.from('order_reports').select('id, agent_id, order_type, order_id, reason, details, status, admin_note, reported_at, updated_at').order('reported_at', { ascending: false }),
+      supabase.from('agents').select('id, full_name, agent_code, phone'),
+    ]);
+    if (error) throw error;
+    const agentMap = new Map((agents || []).map((agent) => [agent.id, agent]));
+    if (!reports?.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:16px;">No reported orders.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = reports.map((report) => {
+      const agent = agentMap.get(report.agent_id) || {};
+      const when = report.reported_at ? new Date(report.reported_at).toLocaleString() : '—';
+      const agentLabel = `${agent.full_name || 'Agent'}${agent.agent_code ? ` (${agent.agent_code})` : ''}`;
+      const status = String(report.status || 'open');
+      return `<tr><td style="font-size:.74rem;color:var(--text-dim);">${escapeHtml(when)}</td><td><strong>${escapeHtml(agentLabel)}</strong><br><small>${escapeHtml(agent.phone || '')}</small></td><td><strong>${escapeHtml(report.order_type)}</strong><br><small>${escapeHtml(report.order_id)}</small></td><td style="max-width:260px;white-space:normal;"><strong>${escapeHtml(report.reason)}</strong>${report.details ? `<br><small>${escapeHtml(report.details)}</small>` : ''}</td><td><span class="badge badge-${status === 'resolved' ? 'success' : status === 'dismissed' ? 'failed' : 'pending'}">${escapeHtml(status.toUpperCase())}</span></td><td style="max-width:220px;white-space:normal;">${escapeHtml(report.admin_note || '—')}</td><td><button class="btn btn-secondary btn-sm" onclick="updateReportedOrder('${report.id}', '${escapeHtml(status)}')">Update</button></td></tr>`;
+    }).join('');
+  } catch (error) {
+    console.error('loadReportedOrdersData error:', error);
+    showToast('Failed to load reported orders: ' + (error.message || 'Check permissions'), 'error');
+  }
+}
+
+async function updateReportedOrder(id, currentStatus) {
+  const status = window.prompt('Status: open, reviewing, resolved, or dismissed', currentStatus)?.trim().toLowerCase();
+  if (!['open', 'reviewing', 'resolved', 'dismissed'].includes(status)) return;
+  const adminNote = window.prompt('Admin note (optional):')?.trim() || null;
+  const { data: { user } } = await supabase.auth.getUser();
+  const { error } = await supabase.from('order_reports').update({ status, admin_note: adminNote, updated_at: new Date().toISOString(), resolved_at: ['resolved', 'dismissed'].includes(status) ? new Date().toISOString() : null, resolved_by: ['resolved', 'dismissed'].includes(status) ? user?.id || null : null }).eq('id', id);
+  if (error) return showToast('Report update failed: ' + error.message, 'error');
+  showToast('Reported order updated.', 'success');
+  await loadReportedOrdersData();
 }
 
 // -----------------------------------------------------------------------------
@@ -3686,6 +3729,8 @@ window.loadNotificationsModuleData = loadNotificationsModuleData;
 window.sendAdminNotification = sendAdminNotification;
 window.loadPayoutsData = loadPayoutsData;
 window.loadReferralsData = loadReferralsData;
+window.loadReportedOrdersData = loadReportedOrdersData;
+window.updateReportedOrder = updateReportedOrder;
 window.rewardReferralAgent = rewardReferralAgent;
 window.toggleReferralDetails = toggleReferralDetails;
 window.awardSpecificReferral = awardSpecificReferral;

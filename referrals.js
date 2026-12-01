@@ -54,7 +54,14 @@ document.getElementById('transferReferralBtn')?.addEventListener('click', async 
   if (button) { button.disabled = true; button.textContent = 'Transferring…'; }
   try {
     const { data, error } = await supabase.functions.invoke('manage-agent-referrals', { body: { action: 'transfer', amount } });
-    if (error || !data?.success) throw new Error(error?.message || data?.error || 'Referral transfer failed.');
+    if (error || !data?.success) {
+      let message = data?.error || error?.message || 'Referral transfer failed.';
+      if (error?.context instanceof Response) {
+        const responseBody = await error.context.clone().json().catch(() => null);
+        message = responseBody?.error || message;
+      }
+      throw new Error(message);
+    }
     if (input) input.value = '';
     await loadReferrals();
   } catch (error) {

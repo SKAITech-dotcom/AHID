@@ -994,6 +994,8 @@ function openOrderDetails(order) {
     const subtitle = document.getElementById('orderDetailsSubtitle');
     const repeatButton = document.getElementById('repeatOrderButton');
     const hint = document.getElementById('repeatOrderHint');
+    const editor = document.getElementById('repeatOrderEditor');
+    const reportButton = document.getElementById('reportOrderButton');
     if (!modal || !body || !order) return;
 
     const orderCode = fiveCharacterOrderCode(order.shortId || order.id);
@@ -1026,6 +1028,20 @@ function openOrderDetails(order) {
     if (hint) hint.textContent = canRepeat
         ? 'Repeat uses the saved order details. Your wallet is checked and charged by the same protected purchase path before provider delivery starts.'
         : 'Repeat is unavailable because this older order is missing the details required for a safe duplicate.';
+    if (editor) {
+        const network = String(order.repeatNetwork || '').toLowerCase();
+        const networkOptions = ['mtn', 'telecel', 'at', 'airteltigo'].map((value) => `<option value="${value}" ${network === value ? 'selected' : ''}>${value === 'at' || value === 'airteltigo' ? 'AirtelTigo' : value.toUpperCase()}</option>`).join('');
+        if (repeatKind === 'data') {
+            editor.innerHTML = `<label>Recipient phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatPhone || '')}" inputmode="numeric"></label><label>Network<select id="repeatEditNetwork">${networkOptions}</select></label><label>Bundle size (MB)<input id="repeatEditVolume" type="number" min="1" step="1" value="${Number(order.repeatVolumeMb || 0)}"></label>`;
+        } else if (repeatKind === 'airtime') {
+            editor.innerHTML = `<label>Recipient phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatPhone || '')}" inputmode="numeric"></label><label>Network<select id="repeatEditNetwork">${networkOptions}</select></label><label>Amount (GHS)<input id="repeatEditAmount" type="number" min="0.01" step="0.01" value="${Number(order.repeatAmount || 0).toFixed(2)}"></label>`;
+        } else if (repeatKind === 'utility') {
+            editor.innerHTML = `<label>Customer phone<input id="repeatEditPhone" value="${escapeOrderCell(order.repeatCustomerPhone || '')}" inputmode="numeric"></label><label>Account number<input id="repeatEditAccount" value="${escapeOrderCell(order.repeatAccountNumber || '')}"></label><label>Amount (GHS)<input id="repeatEditAmount" type="number" min="0.01" step="0.01" value="${Number(order.repeatAmount || 0).toFixed(2)}"></label>`;
+        } else {
+            editor.innerHTML = '<p style="margin:0;color:#64748b;font-size:.82rem;">This older order has no editable purchase details.</p>';
+        }
+    }
+    if (reportButton) reportButton.style.display = order.sourceOrderId ? 'inline-flex' : 'none';
     modal.style.display = 'flex';
 }
 
@@ -1039,8 +1055,11 @@ async function repeatSelectedOrder() {
     const order = selectedOrderForDetails;
     const repeatKind = order?.repeatKind || order?.type;
     if (!order || !['data', 'airtime', 'utility'].includes(repeatKind)) return;
-    const phone = String(order.repeatPhone || order.repeatCustomerPhone || '').replace(/[\s()-]/g, '');
-    const networkType = String(order.repeatNetwork || '').toLowerCase();
+    const phone = String(document.getElementById('repeatEditPhone')?.value || order.repeatPhone || order.repeatCustomerPhone || '').replace(/[\s()-]/g, '');
+    const networkType = String(document.getElementById('repeatEditNetwork')?.value || order.repeatNetwork || '').toLowerCase();
+    const editedVolume = Number(document.getElementById('repeatEditVolume')?.value || order.repeatVolumeMb);
+    const editedAmount = Number(document.getElementById('repeatEditAmount')?.value || order.repeatAmount);
+    const editedAccount = String(document.getElementById('repeatEditAccount')?.value || order.repeatAccountNumber || '').trim();
     const prefixes = { mtn: ['024', '025', '053', '054', '055', '059'], telecel: ['020', '050'], at: ['026', '027', '056', '057'], airteltigo: ['026', '027', '056', '057'] };
     if (repeatKind !== 'utility') {
         if (!/^0\d{9}$/.test(phone)) return alert('The saved recipient number is not valid. Open a new order instead.');
@@ -1049,11 +1068,11 @@ async function repeatSelectedOrder() {
             return alert(`This number is not an ${label} number. Enter a valid ${label} number for the selected network.`);
         }
     }
-    if (repeatKind === 'data' && (!Number.isInteger(Number(order.repeatVolumeMb)) || Number(order.repeatVolumeMb) <= 0)) return alert('The saved bundle size is unavailable.');
-    if (repeatKind === 'utility' && (!order.repeatAccountNumber || !order.repeatBillType || !/^0\d{9}$/.test(phone))) {
+    if (repeatKind === 'data' && (!Number.isInteger(editedVolume) || editedVolume <= 0)) return alert('Enter a valid bundle size.');
+    if (repeatKind === 'utility' && (!editedAccount || !order.repeatBillType || !/^0\d{9}$/.test(phone))) {
         return alert('The saved utility account details are incomplete. Open a new utility order instead.');
     }
-    if (repeatKind !== 'data' && (!Number.isFinite(Number(order.repeatAmount)) || Number(order.repeatAmount) <= 0)) return alert('The saved order amount is unavailable.');
+    if (repeatKind !== 'data' && (!Number.isFinite(editedAmount) || editedAmount <= 0)) return alert('Enter a valid order amount.');
 
     const button = document.getElementById('repeatOrderButton');
     if (button) {
@@ -1067,14 +1086,14 @@ async function repeatSelectedOrder() {
         let successMessage = '';
         if (repeatKind === 'data') {
             functionName = 'purchase-agent-data';
-            body = { phone, networkType, volumeInMB: Number(order.repeatVolumeMb) };
+            body = { phone, networkType, volumeInMB: editedVolume };
             successMessage = 'Data order submitted';
         } else if (repeatKind === 'airtime') {
             functionName = 'create-airtime-payment';
             body = {
                 phone,
                 network: networkType,
-                amount: Number(order.repeatAmount),
+                amount: editedAmount,
                 paymentMethod: 'wallet',
                 clientRequestId: `REPEAT-AIR-${crypto.randomUUID()}`,
             };
@@ -1083,11 +1102,11 @@ async function repeatSelectedOrder() {
             functionName = 'create-utility-bill-payment';
             body = {
                 billType: String(order.repeatBillType),
-                accountNumber: String(order.repeatAccountNumber),
+                accountNumber: editedAccount,
                 meterType: order.repeatMeterType || null,
                 packageName: order.repeatPackageName || null,
                 customerPhone: phone,
-                amount: Number(order.repeatAmount),
+                amount: editedAmount,
             };
             successMessage = 'Utility order submitted';
         }
@@ -1113,6 +1132,32 @@ async function repeatSelectedOrder() {
             button.disabled = false;
             button.textContent = 'Repeat this order';
         }
+    }
+}
+
+async function reportSelectedOrder() {
+    const order = selectedOrderForDetails;
+    if (!order?.sourceOrderId || !order.sourceOrderType) return;
+    const reason = window.prompt('Briefly describe the problem with this order:')?.trim();
+    if (!reason) return;
+    const details = window.prompt('Optional additional details:')?.trim() || '';
+    try {
+        const session = await getValidAgentSession();
+        const { data, error } = await supabase.functions.invoke('report-agent-order', {
+            body: { orderType: order.sourceOrderType, orderId: order.sourceOrderId, reason, details },
+            headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (error || !data?.success) {
+            let message = data?.error || error?.message || 'Unable to report this order.';
+            if (error?.context instanceof Response) {
+                const responseBody = await error.context.clone().json().catch(() => null);
+                message = responseBody?.error || message;
+            }
+            throw new Error(message);
+        }
+        alert(data.alreadyReported ? 'This order is already reported and visible to the administrator.' : 'Order reported to the administrator.');
+    } catch (error) {
+        alert(error instanceof Error ? error.message : 'Unable to report this order.');
     }
 }
 
@@ -1250,6 +1295,8 @@ async function loadStoredOrdersInternal() {
                 txData.airtime.forEach(o => {
                     remoteOrders.push({
                         id: o.reference || o.id.slice(0, 8),
+                        sourceOrderId: o.id,
+                        sourceOrderType: 'airtime_orders',
                         shortId: o.shortCode || '',
                         type: 'airtime',
                         network: o.networkLabel,
@@ -1272,6 +1319,8 @@ async function loadStoredOrdersInternal() {
                 txData.utility.forEach(o => {
                     remoteOrders.push({
                         id: o.reference || o.id.slice(0, 8),
+                        sourceOrderId: o.id,
+                        sourceOrderType: 'utility_orders',
                         shortId: o.shortCode || '',
                         type: 'utility',
                         network: o.billLabel,
@@ -1297,6 +1346,8 @@ async function loadStoredOrdersInternal() {
                 dataOrders.forEach(o => {
                     remoteOrders.push({
                         id: o.provider_reference || o.id.slice(0, 8),
+                        sourceOrderId: o.id,
+                        sourceOrderType: 'agent_data_orders',
                         shortId: o.short_code || '',
                         type: 'data',
                         network: (o.network_type || '').toUpperCase(),
@@ -1322,6 +1373,8 @@ async function loadStoredOrdersInternal() {
                 legacyWalletOrders.forEach(o => {
                     remoteOrders.push({
                         id: o.reference || o.id.slice(0, 8),
+                        sourceOrderId: o.id,
+                        sourceOrderType: 'orders',
                         shortId: o.short_code || '',
                         type: 'data',
                         network: (o.network || '').toUpperCase(),
@@ -1347,6 +1400,8 @@ async function loadStoredOrdersInternal() {
                 publicDataOrders.forEach(o => {
                     remoteOrders.push({
                         id: o.payment_reference || o.id.slice(0, 8),
+                        sourceOrderId: o.id,
+                        sourceOrderType: 'public_data_orders',
                         shortId: o.short_code || '',
                         type: 'data',
                         network: (o.network_type || '').toUpperCase(),
@@ -1726,6 +1781,7 @@ window.filterOrders = filterOrders;
 window.openOrderDetails = openOrderDetails;
 window.closeOrderDetails = closeOrderDetails;
 window.repeatSelectedOrder = repeatSelectedOrder;
+window.reportSelectedOrder = reportSelectedOrder;
 window.changePage = changePage;
 window.changePageSize = changePageSize;
 window.openForgotModal = openForgotModal;

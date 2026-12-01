@@ -59,6 +59,9 @@ verify_jwt = false
 [functions.manage-agent-referrals]
 verify_jwt = true
 
+[functions.report-agent-order]
+verify_jwt = true
+
 [functions.request-cashout-deposit]
 verify_jwt = true
 

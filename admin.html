@@ -925,6 +925,10 @@
         <i class="fa-solid fa-wifi"></i>
         <span>Data Bundles</span>
       </div>
+      <div class="nav-item" data-section="reported-orders-module">
+        <i class="fa-solid fa-flag"></i>
+        <span>Reported Orders</span>
+      </div>
       <div class="nav-item" data-section="system-control-module">
         <i class="fa-solid fa-sliders"></i>
         <span>System Control</span>
@@ -1241,6 +1245,14 @@
         <div class="panel">
           <div class="panel-title"><i class="fa-solid fa-circle-info"></i> Platform QR Code</div>
           <p style="color:var(--text-muted);font-size:.82rem;margin:10px 0 0;">This QR code opens the main Skaitech platform. Every scan is recorded in the QR analytics table and the total above updates from Supabase.</p>
+        </div>
+      </section>
+
+      <section id="section-reported-orders-module" class="admin-section">
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title"><i class="fa-solid fa-flag"></i> Reported Orders</div><button class="btn btn-secondary btn-sm" onclick="loadReportedOrdersData()"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button></div>
+          <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 14px;">Agent-reported order issues awaiting review or resolution.</p>
+          <div class="table-container"><table class="admin-table"><thead><tr><th>Reported</th><th>Agent</th><th>Order</th><th>Issue</th><th>Status</th><th>Admin note</th><th>Action</th></tr></thead><tbody id="reportedOrdersTbody"><tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:16px;">No reports loaded.</td></tr></tbody></table></div>
         </div>
       </section>
 
