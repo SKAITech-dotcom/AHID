@@ -47,7 +47,10 @@ Deno.serve(async (request) => {
       if (error) throw error;
       return json({ registrations: (data || []).map((row) => ({
         ...row,
-        provider_status: providerStatusFromResponse(row.provider_response) || row.status || null,
+        // The status column is the administrator-controlled customer-facing
+        // state. Provider payloads are retained for audit but must not override
+        // a later admin decision shown in the agent portal.
+        provider_status: row.status || providerStatusFromResponse(row.provider_response) || null,
       })) });
     }
 

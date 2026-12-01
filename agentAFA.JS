@@ -288,7 +288,7 @@ async function loadAfaRequests(filterQuery = '') {
                 </div>
             </div>
             <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500;">GrandTech: ${escapeHtml(providerStatus)}</span>
+                <span style="background: ${badgeColor}; color: white; padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: 500;">AFA status: ${escapeHtml(providerStatus)}</span>
                 <span style="font-size: 12px; color: #9ca3af;">Updated ${new Date(item.updated_at || item.created_at).toLocaleString()}</span>
             </div>
         `;
@@ -328,7 +328,7 @@ async function trackMyAfa() {
     result.innerHTML = `
       <div><strong>Reference:</strong> ${escapeHtml(item.reference || '—')}</div>
       <div><strong>Provider reference:</strong> ${escapeHtml(item.provider_reference || 'Not assigned yet')}</div>
-      <div><strong>GrandTech live status:</strong> <span style="color: ${statusColor}; font-weight: 800;">${escapeHtml(providerStatus)}</span></div>
+      <div><strong>AFA status:</strong> <span style="color: ${statusColor}; font-weight: 800;">${escapeHtml(providerStatus)}</span></div>
       <div><strong>Last updated:</strong> ${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString())}</div>
       ${item.failure_reason ? `<div style="color: #b91c1c; margin-top: 5px;"><strong>Reason:</strong> ${escapeHtml(item.failure_reason)}</div>` : ''}
     `;
