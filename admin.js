@@ -892,6 +892,7 @@ function renderDataOrders(orders) {
 
     const providerBadge = `<span class="badge ${String(o.provider || '').toLowerCase().includes('grand') ? 'badge-primary' : 'badge-network'}">${escapeHtml(o.provider || 'Swift')}</span>`;
 
+    let actions = '';
     if (o.kind === 'legacy') {
       actions = '<span style="color: var(--text-dim); font-size: 0.75rem;">Recorded wallet order</span>';
     } else if (isCancelled) {
@@ -2662,7 +2663,7 @@ function renderAfaRegistrations(records) {
     ].map(([value, label]) => `<option value="${value}"${r.status === value ? ' selected' : ''}>${label}</option>`).join('');
     let actions = `<select class="form-select" style="min-width:125px;" onchange="updateAfaStatus('${escapeHtml(r.id)}', this.value)" aria-label="Assign AFA status">${statusOptions}</select>`;
     if (isPending) {
-      actions = `
+      actions += `
         <div style="display: flex; gap: 4px;">
           <button class="btn btn-danger btn-sm" onclick="openCancelOrderModal('afa', '${r.id}', '${escapeHtml(r.reference)}', ${r.amount})" title="Cancel & Refund">
             <i class="fa-solid fa-ban"></i> Cancel
