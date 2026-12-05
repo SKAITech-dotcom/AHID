@@ -28,6 +28,12 @@ async function refundPaystack(reference: string) {
   return { requested: true, ok: response.ok && payload.status !== false, payload };
 }
 
+async function claimPaystackRefund(admin: ReturnType<typeof adminClient>, orderId: string) {
+  const { data, error } = await admin.rpc('claim_public_data_paystack_refund', { p_order_id: orderId });
+  if (error) throw error;
+  return data === true;
+}
+
 async function currentOrder(admin: ReturnType<typeof adminClient>, reference: string) {
   const { data, error } = await admin.from('public_data_orders')
     .select('id, payment_reference, public_access_token, short_code, customer_phone, network_type, volume_mb, sale_amount, status, provider_response, provider_name, provider_package_id, provider_reference, payment_provider, payment_gross_amount, created_at')
@@ -204,23 +210,27 @@ Deno.serve(async (request) => {
       return json({ success: true, status: 'processing', orderReference: reference, orderCode: order.short_code });
     }
 
-    const refund = paymentProvider === 'paystack'
-      ? await refundPaystack(reference)
-      : { requested: false, ok: false };
     const { error: failedMarkError } = await admin.rpc('mark_public_data_order', {
       p_order_id: order.id,
       p_status: 'failed',
       p_provider_amount: roundMoney(dataPackage.costGhs),
       p_provider_reference: providerReference,
-      p_provider_response: { ...providerPayload, refundRequested: refund.requested, refundSucceeded: refund.ok },
+      p_provider_response: providerPayload,
     });
     if (failedMarkError) throw failedMarkError;
     const paymentUpdate: Record<string, unknown> = {
       provider_name: dataPackage.provider,
       provider_package_id: dataPackage.id,
     };
-    if (paymentProvider === 'paystack') paymentUpdate.paystack_refund_status = refund.ok ? 'initiated' : 'failed';
     await admin.from('public_data_orders').update(paymentUpdate).eq('id', order.id);
+    const refund = paymentProvider === 'paystack' && await claimPaystackRefund(admin, String(order.id))
+      ? await refundPaystack(reference)
+      : { requested: false, ok: false };
+    if (paymentProvider === 'paystack') {
+      await admin.from('public_data_orders').update({
+        paystack_refund_status: refund.ok ? 'initiated' : 'failed',
+      }).eq('id', order.id);
+    }
     return json({
       success: false,
       status: 'failed',
@@ -236,7 +246,7 @@ Deno.serve(async (request) => {
     console.error('verify-public-data-payment failed:', { reference, error: message });
     if (reference) {
       const { data: current } = await admin.from('public_data_orders')
-        .select('status, provider_reference, provider_response')
+        .select('id, status, provider_reference, provider_response')
         .eq('payment_reference', reference)
         .maybeSingle();
       const existingResponse = current?.provider_response && typeof current.provider_response === 'object'
@@ -257,9 +267,18 @@ Deno.serve(async (request) => {
         errorUpdate.completed_at = null;
       }
       await admin.from('public_data_orders').update(errorUpdate).eq('payment_reference', reference);
-      if (paymentProvider === 'paystack') {
-        const refund = await refundPaystack(reference).catch(() => ({ requested: false, ok: false }));
-        if (refund.ok) await admin.from('public_data_orders').update({ paystack_refund_status: 'initiated' }).eq('payment_reference', reference);
+      // A provider reference means money has already been sent to the provider;
+      // never refund merely because this request hit a transient database/API
+      // error. The tracking endpoint will reconcile the live provider status.
+      if (paymentProvider === 'paystack' && !current?.provider_reference && current?.status !== 'successful') {
+        await admin.from('public_data_orders').update({
+          status: 'failed',
+          completed_at: new Date().toISOString(),
+        }).eq('payment_reference', reference).in('status', ['pending_payment', 'processing']);
+        if (current?.id && await claimPaystackRefund(admin, String(current.id))) {
+          const refund = await refundPaystack(reference).catch(() => ({ requested: false, ok: false }));
+          await admin.from('public_data_orders').update({ paystack_refund_status: refund.ok ? 'initiated' : 'failed' }).eq('payment_reference', reference);
+        }
       }
     }
     return json({ error: message, retryable: true }, 503);

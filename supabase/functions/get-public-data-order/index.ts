@@ -208,9 +208,11 @@ Deno.serve(async (request) => {
           metadata: { providerStatus: live?.status || null, providerState: live?.state || 'failed' },
         })).catch((err) => console.error('Data delivery refund/audit failed:', err));
       }
-      if (status === 'failed' && !data.agent_id && data.payment_provider === 'paystack' && data.paystack_refund_status !== 'initiated') {
+      if (status === 'failed' && !data.agent_id && data.payment_provider === 'paystack' && data.paystack_refund_status === 'not_started') {
         const secret = Deno.env.get('PAYSTACK_SECRET_KEY')?.trim();
-        if (secret) {
+        const { data: claimed, error: claimError } = await supabase.rpc('claim_public_data_paystack_refund', { p_order_id: data.id });
+        if (claimError) console.error('Paystack refund claim failed:', claimError);
+        if (secret && claimed === true) {
           const refund = await fetch('https://api.paystack.co/refund', {
             method: 'POST',
             headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
