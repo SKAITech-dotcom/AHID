@@ -285,6 +285,12 @@ export function mapGrandTechOrderState(status: string): GrandTechOrderState {
   if (SUCCESSFUL_STATES.has(normalized)) return 'successful';
   if (CANCELLED_STATES.has(normalized)) return 'cancelled';
   if (FAILED_STATES.has(normalized)) return 'failed';
+  // GrandTech can return descriptive status text instead of one enum value.
+  // Only classify explicit terminal words; unknown/provider-unavailable text
+  // remains processing so a temporary API response cannot trigger a refund.
+  if (/\b(FAILED|FAILURE|REJECTED|DECLINED|EXPIRED|UNFULFILLED|ERROR)\b/.test(normalized)) return 'failed';
+  if (/\b(CANCELLED|CANCELED)\b/.test(normalized)) return 'cancelled';
+  if (/\b(SUCCESSFUL|COMPLETED|DELIVERED|FULFILLED|DONE|APPROVED|PROCESSED|SENT)\b/.test(normalized)) return 'successful';
   return 'processing';
 }
 

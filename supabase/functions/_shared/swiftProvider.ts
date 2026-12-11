@@ -291,6 +291,15 @@ export function mapSwiftOrderState(rawStatus: string): { state: SwiftOrderState;
   if (['CANCELLED', 'CANCELED'].includes(norm)) {
     return { state: 'cancelled', status: norm || 'CANCELLED' };
   }
+  if (/\b(FAILED|FAILURE|DECLINED|REJECTED|ERROR|UNFULFILLED|EXPIRED)\b/.test(norm)) {
+    return { state: 'failed', status: norm || 'FAILED' };
+  }
+  if (/\b(CANCELLED|CANCELED)\b/.test(norm)) {
+    return { state: 'cancelled', status: norm || 'CANCELLED' };
+  }
+  if (/\b(DELIVERED|SUCCESSFUL|SUCCESS|COMPLETED|DONE|PASSED|PROCESSED|APPROVED|SENT)\b/.test(norm)) {
+    return { state: 'successful', status: norm || 'SUCCESSFUL' };
+  }
   return { state: 'processing', status: norm || 'PROCESSING' };
 }
 
