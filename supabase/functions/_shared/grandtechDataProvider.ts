@@ -76,6 +76,24 @@ function extractGrandTechOrderId(payload: Record<string, unknown> | null | undef
   return undefined;
 }
 
+/** GrandTech has used several names for the delivery state over time. */
+function extractGrandTechStatus(source: Record<string, unknown>): string {
+  for (const key of [
+    'status',
+    'orderStatus',
+    'order_status',
+    'deliveryStatus',
+    'delivery_status',
+    'fulfilmentStatus',
+    'fulfillmentStatus',
+    'state',
+  ]) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
 /**
  * Strips everything we do not need out of a provider response before it is
  * logged or written to the database.
@@ -296,8 +314,8 @@ export function mapGrandTechOrderState(status: string): GrandTechOrderState {
 
 function resolveGrandTechMatchState(match: Record<string, unknown>): { state: GrandTechOrderState; status: string; createdAt: string | null } {
   const packages = Array.isArray(match.packages) ? match.packages as Record<string, unknown>[] : [];
-  const packageStatuses = packages.map((p) => String(p.status ?? ''));
-  const orderRawStatus = typeof match.status === 'boolean' ? '' : String(match.status ?? '').trim();
+  const packageStatuses = packages.map((p) => extractGrandTechStatus(p));
+  const orderRawStatus = extractGrandTechStatus(match);
   const orderState = orderRawStatus ? mapGrandTechOrderState(orderRawStatus) : null;
 
   let state: GrandTechOrderState = 'processing';
