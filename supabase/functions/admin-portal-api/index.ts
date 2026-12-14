@@ -1611,6 +1611,28 @@ Deno.serve(async (request) => {
       return json({ success: true, data });
     }
 
+    // ACTION: ADJUST STORE COMMISSION WALLET (CREDIT / DEBIT)
+    if (action === 'adjust-commission-wallet') {
+      const userId = String(body.userId || '').trim();
+      const amount = Number(body.amount);
+      const type = String(body.type || '').trim().toLowerCase();
+      const reason = String(body.reason || 'Admin manual commission adjustment').trim();
+
+      if (!userId || !amount || amount <= 0 || !['credit', 'debit'].includes(type)) {
+        return json({ error: 'Valid userId, positive amount, and type (credit/debit) are required.' }, 400);
+      }
+
+      const { data, error } = await admin.rpc('admin_adjust_commission_wallet', {
+        p_user_id: userId,
+        p_amount: amount,
+        p_type: type,
+        p_reason: reason,
+        p_admin_id: caller.id,
+      });
+      if (error) return json({ success: false, error: error.message });
+      return json({ success: true, data });
+    }
+
     // ACTION: REFUND AGENT WALLET (explicit, auditable credit)
     if (action === 'refund-agent') {
       const agentId = String(body.agentId || body.userId || '').trim();

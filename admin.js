@@ -2013,6 +2013,9 @@ function renderWallets(wallets) {
             <button class="btn btn-primary btn-sm" onclick="openWalletModal('${w.id}', '${escapeHtml(w.fullName)}', ${w.balance})">
               <i class="fa-solid fa-plus-minus"></i> Credit / Debit
             </button>
+            <button class="btn btn-secondary btn-sm" onclick="openCommissionModal('${w.id}', '${escapeHtml(w.fullName)}', ${w.commissionBalance})" title="Adjust store commission wallet">
+              <i class="fa-solid fa-coins"></i> Commission + / −
+            </button>
             <button class="btn btn-danger btn-sm" onclick="openRefundModal('${w.id}', '${escapeHtml(w.fullName)}', ${w.balance})" title="Refund agent wallet">
               <i class="fa-solid fa-rotate-left"></i> Refund
             </button>
@@ -2037,10 +2040,25 @@ function filterWallets() {
 }
 
 function openWalletModal(userId, fullName, currentBal) {
-  selectedWalletUser = { id: userId, name: fullName, balance: currentBal };
+  selectedWalletUser = { id: userId, name: fullName, balance: currentBal, target: 'main' };
+  const title = document.getElementById('walletModalTitle');
+  if (title) title.innerHTML = '<i class="fa-solid fa-money-bill-transfer"></i> Adjust Wallet Balance';
   document.getElementById('walletModalUserInfo').innerHTML = `
     <span>User:</span> <strong>${escapeHtml(fullName)}</strong> |
     <span>Current Balance:</span> <span style="color: #60a5fa; font-weight: 600;">${money(currentBal)}</span>
+  `;
+  document.getElementById('adjustAmountInput').value = '';
+  document.getElementById('adjustReasonInput').value = '';
+  document.getElementById('walletAdjustModal').classList.add('open');
+}
+
+function openCommissionModal(userId, fullName, currentCommission) {
+  selectedWalletUser = { id: userId, name: fullName, balance: currentCommission, target: 'commission' };
+  const title = document.getElementById('walletModalTitle');
+  if (title) title.innerHTML = '<i class="fa-solid fa-coins"></i> Adjust Store Commission';
+  document.getElementById('walletModalUserInfo').innerHTML = `
+    <span>Agent:</span> <strong>${escapeHtml(fullName)}</strong> |
+    <span>Commission Balance:</span> <span style="color: #34d399; font-weight: 600;">${money(currentCommission)}</span>
   `;
   document.getElementById('adjustAmountInput').value = '';
   document.getElementById('adjustReasonInput').value = '';
@@ -2069,9 +2087,10 @@ async function submitWalletAdjustment() {
 
   try {
     const { data: { session } } = await supabase.auth.getSession();
+    const isCommission = selectedWalletUser.target === 'commission';
     const res = await supabase.functions.invoke('admin-portal-api', {
       body: {
-        action: 'adjust-wallet',
+        action: isCommission ? 'adjust-commission-wallet' : 'adjust-wallet',
         userId: selectedWalletUser.id,
         amount,
         type,
@@ -2083,7 +2102,7 @@ async function submitWalletAdjustment() {
       throw new Error(res.data?.error || res.error?.message || 'Wallet adjustment failed.');
     }
 
-    showToast(`Wallet ${type === 'credit' ? 'credited' : 'debited'} with GHS ${amount.toFixed(2)} successfully!`, 'success');
+    showToast(`${isCommission ? 'Commission wallet' : 'Wallet'} ${type === 'credit' ? 'credited' : 'debited'} with GHS ${amount.toFixed(2)} successfully!`, 'success');
     closeWalletModal();
     loadWalletsData();
   } catch (err) {
@@ -3791,6 +3810,7 @@ window.loadNonAgentHistoryData = loadNonAgentHistoryData;
 window.filterNonAgentHistory = filterNonAgentHistory;
 window.filterWallets = filterWallets;
 window.openWalletModal = openWalletModal;
+window.openCommissionModal = openCommissionModal;
 window.closeWalletModal = closeWalletModal;
 window.submitWalletAdjustment = submitWalletAdjustment;
 window.openRefundModal = openRefundModal;
