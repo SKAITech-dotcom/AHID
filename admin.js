@@ -692,13 +692,20 @@ function formatVolumeInGb(details, volumeMb) {
 async function loadDataModuleData(options = {}) {
   const syncLive = options.syncLive !== false;
   try {
-    const [agentOrders, publicOrders, legacyOrders, storeOrders, catalogRes] = await Promise.all([
-      fetchAllRows((from, to) => supabase.from('agent_data_orders').select('id, provider_reference, short_code, provider_name, provider_order_id, provider_status, provider_state, phone, network_type, volume_mb, amount, status, admin_status, admin_status_note, admin_status_updated_at, failure_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('public_data_orders').select('id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, customer_phone, customer_name, network_type, volume_mb, sale_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('orders').select('id, reference, short_code, network, bundle_size, recipient_phone, amount, status, admin_status, admin_status_note, admin_status_updated_at, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('store_orders').select('id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
+    const [agentOrders, publicOrders, legacyOrders, storeOrders, catalogRes, agentsRes] = await Promise.all([
+      fetchAllRows((from, to) => supabase.from('agent_data_orders').select('id, agent_id, provider_reference, short_code, provider_name, provider_order_id, provider_status, provider_state, phone, network_type, volume_mb, amount, status, admin_status, admin_status_note, admin_status_updated_at, failure_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('public_data_orders').select('id, agent_id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, customer_phone, customer_name, network_type, volume_mb, sale_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('orders').select('id, agent_id, reference, short_code, network, bundle_size, recipient_phone, amount, status, admin_status, admin_status_note, admin_status_updated_at, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('store_orders').select('id, agent_id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
       supabase.from('bundle_catalog').select('bundle_id, network, title, volume_mb, price, provider_cost, active, inactive_reason, updated_at').order('network').order('volume_mb'),
+      fetchAllRows((from, to) => supabase.from('agents').select('id, full_name, agent_code, phone').order('created_at', { ascending: false }).range(from, to)),
     ]);
+
+    const agentsById = new Map((agentsRes || []).map((agent) => [String(agent.id), agent]));
+    const agentLabel = (agentId, fallback = 'Guest buyer') => {
+      const agent = agentsById.get(String(agentId || ''));
+      return agent?.full_name || agent?.agent_code || fallback;
+    };
 
     const agentOrderRows = (agentOrders || []).map((o) => {
       const resp = (o.provider_response && typeof o.provider_response === 'object') ? o.provider_response : {};
@@ -708,6 +715,8 @@ async function loadDataModuleData(options = {}) {
       const orderId = fiveCharacterAdminOrderCode(o.short_code || o.provider_reference || o.id);
       return {
         id: o.id,
+        agentName: agentLabel(o.agent_id, 'Agent account'),
+        paymentPhone: 'Wallet balance',
         orderId,
         kind: 'data',
         reference: o.provider_reference,
@@ -739,6 +748,8 @@ async function loadDataModuleData(options = {}) {
       const orderId = fiveCharacterAdminOrderCode(o.short_code || o.payment_reference || o.id);
       return {
         id: o.id,
+        agentName: o.agent_id ? agentLabel(o.agent_id, 'Agent account') : 'Guest buyer',
+        paymentPhone: o.customer_phone || 'Not recorded',
         orderId,
         kind: 'public_data',
         reference: o.payment_reference,
@@ -764,6 +775,8 @@ async function loadDataModuleData(options = {}) {
 
     const legacyOrderRows = (legacyOrders || []).map((o) => ({
       id: o.id,
+      agentName: agentLabel(o.agent_id, 'Agent account'),
+      paymentPhone: 'Wallet balance',
       orderId: fiveCharacterAdminOrderCode(o.short_code || o.reference || o.id),
       kind: 'legacy',
       reference: o.reference || o.id,
@@ -791,6 +804,8 @@ async function loadDataModuleData(options = {}) {
       const systemStatus = o.fulfilment_status || (o.payment_status === 'paid' ? 'processing' : o.payment_status || 'pending');
       return {
         id: o.id,
+        agentName: agentLabel(o.agent_id, 'Agent account'),
+        paymentPhone: o.customer_phone || 'Not recorded',
         orderId: fiveCharacterAdminOrderCode(o.short_code || o.reference || o.id),
         kind: 'store_orders',
         reference: o.reference,
@@ -935,9 +950,10 @@ function renderDataOrders(orders) {
       </button>`;
 
     return `
-      <tr>
+    <tr>
         <td><strong style="color: var(--primary); font-family: monospace;">${escapeHtml(fiveCharacterAdminOrderCode(o.shortCode || o.orderId || o.reference))}</strong></td>
         <td><span class="badge badge-network">${escapeHtml(o.type || 'Data Order')}</span></td>
+        <td style="white-space: nowrap;"><strong>${escapeHtml(o.agentName || 'Guest buyer')}</strong><br><small style="color: var(--text-dim);">Payment: ${escapeHtml(o.paymentPhone || 'Not recorded')}</small></td>
         <td>${escapeHtml(o.phone)}</td>
         <td><span class="badge ${netClass}">${escapeHtml((o.network || '').toUpperCase())}</span></td>
         <td><span class="badge badge-network" style="font-weight: 700;">${escapeHtml(o.packageSize)}</span></td>
@@ -1895,6 +1911,7 @@ function renderStoreOrders(orders) {
       <td><span>${escapeHtml(o.reference)}</span></td>
       <td>${escapeHtml(o.product_label || o.product_type)}</td>
       <td>${escapeHtml(o.customer_name || 'Customer')}</td>
+      <td>${escapeHtml(o.customer_phone || 'Not recorded')}</td>
       <td><strong>${money(o.sale_amount)}</strong></td>
       <td style="color: #34d399;">${money(o.agent_earning)}</td>
       <td style="color: #60a5fa;">${money(o.platform_revenue)}</td>
