@@ -271,7 +271,14 @@ Deno.serve(async (request) => {
       }
       const { error: storeSaveError } = await admin.from('store_orders').update(storeUpdate).eq('id', storeOrder.id);
       if (storeSaveError) console.error('[Hubtel store callback] Callback persistence failed', storeSaveError);
-      if (isSuccessfulCallback && !storeSaveError) {
+      // A callback is allowed to enter fulfillment only when Hubtel supplied
+      // an authenticated success response and a charged amount covering the
+      // stored order amount. Fulfillment then performs its own verification
+      // before dispatching to the data provider. No Hubtel disbursement is
+      // involved in commission crediting; that is an internal wallet RPC.
+      const callbackAmountApproved = Number.isFinite(amount)
+        && amount >= Number(storeOrder.sale_amount || 0);
+      if (isSuccessfulCallback && callbackAmountApproved && !storeSaveError) {
         try {
           const fulfillment = await fulfilStoreOrder(reference);
           return json({ received: true, settled: true, fulfilmentStatus: fulfillment.fulfilmentStatus }, 200);
