@@ -1,5 +1,6 @@
 import { hubtelWalletAmountMatches } from '../_shared/paymentGateway.ts';
 import { adminClient, json } from '../_shared/supabase.ts';
+import { fulfilStoreOrder } from '../_shared/storeOrderFulfillment.ts';
 
 /**
  * Hubtel checkout callback — the Hubtel half of the wallet-funding webhook, the
@@ -270,6 +271,17 @@ Deno.serve(async (request) => {
       }
       const { error: storeSaveError } = await admin.from('store_orders').update(storeUpdate).eq('id', storeOrder.id);
       if (storeSaveError) console.error('[Hubtel store callback] Callback persistence failed', storeSaveError);
+      if (isSuccessfulCallback && !storeSaveError) {
+        try {
+          const fulfillment = await fulfilStoreOrder(reference);
+          return json({ received: true, settled: true, fulfilmentStatus: fulfillment.fulfilmentStatus }, 200);
+        } catch (fulfillmentError) {
+          // Keep the authenticated callback persisted. A later browser return
+          // or reconciliation sweep can retry fulfillment without changing the
+          // payment/refund decision here.
+          console.error('[Hubtel store callback] Fulfillment deferred', fulfillmentError);
+        }
+      }
       return json({ received: true, settled: false }, 200);
     }
 

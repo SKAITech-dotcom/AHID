@@ -265,8 +265,9 @@ async function syncStoreDataOrders(
   let changed = 0;
 
   for (const order of orders ?? []) {
-    const isPublicStoreOrder = order.meta && typeof order.meta === 'object'
-      && String((order.meta as Record<string, unknown>).source || '') === 'public_storefront';
+    const isPublicStoreOrder = (order.meta && typeof order.meta === 'object'
+      && String((order.meta as Record<string, unknown>).source || '') === 'public_storefront')
+      || String(order.reference || '').toUpperCase().startsWith('STR-');
     const stored = (order.provider_response && typeof order.provider_response === 'object')
       ? order.provider_response as Record<string, unknown>
       : {};

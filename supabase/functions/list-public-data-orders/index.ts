@@ -256,7 +256,7 @@ Deno.serve(async (request) => {
       const manualStatus = String(row.admin_status || '').trim().toLowerCase();
       let providerStatus = String(row.provider_status || stored.lastProviderStatus || stored.providerStatus || fulfilmentStatus);
 
-      if ((!['failed', 'cancelled'].includes(status) || Boolean(manualStatus)) && providerOrderId && (provider === 'swift' || provider === 'grandtech')) {
+      if (paymentStatus === 'paid' && (!['failed', 'cancelled'].includes(status) || Boolean(manualStatus)) && providerOrderId && (provider === 'swift' || provider === 'grandtech')) {
         const live = await fetchDataOrderStatus(
           provider as 'swift' | 'grandtech',
           providerOrderId,
@@ -319,6 +319,10 @@ Deno.serve(async (request) => {
               completed_at: checkedAt,
               updated_at: checkedAt,
             }).eq('id', row.id);
+            const { error: commissionError } = await admin.rpc('credit_store_order_profit', {
+              p_order_id: row.id,
+            });
+            if (commissionError) console.error('Guest tracker store commission credit failed:', commissionError);
           } else {
             await admin.from('store_orders').update({
               fulfilment_status: status === 'processing' ? 'processing' : fulfilmentStatus,
