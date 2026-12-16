@@ -76,6 +76,26 @@ function extractGrandTechOrderId(payload: Record<string, unknown> | null | undef
   return undefined;
 }
 
+/** Locate one exact order even when the provider wraps the response in an array. */
+function findGrandTechOrderById(value: unknown, providerOrderId: string): Record<string, unknown> | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findGrandTechOrderById(item, providerOrderId);
+      if (found) return found;
+    }
+    return null;
+  }
+  const record = recordValue(value);
+  if (!record) return null;
+  const directId = extractGrandTechOrderId(record) ?? (record.id !== undefined ? String(record.id) : '');
+  if (directId === String(providerOrderId)) return record;
+  for (const key of ['payload', 'data', 'result', 'order', 'orders']) {
+    const found = findGrandTechOrderById(record[key], providerOrderId);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** GrandTech has used several names for the delivery state over time. */
 function extractGrandTechStatus(source: Record<string, unknown>): string {
   for (const key of [
@@ -359,13 +379,7 @@ export async function fetchGrandTechOrderStatus(
     const singleRes = await fetch(`${baseUrl}/api/orders/${encodeURIComponent(providerOrderId)}`, { headers });
     if (singleRes.ok) {
       const singleJson = await singleRes.json().catch(() => ({}));
-      const root = recordValue(singleJson);
-      const candidate = root
-        ? nestedOrderContainers(root).find((item) =>
-          extractGrandTechOrderId(item) &&
-          String(extractGrandTechOrderId(item)) === String(providerOrderId),
-        ) || (extractGrandTechOrderId(root) ? root : null)
-        : null;
+      const candidate = findGrandTechOrderById(singleJson, providerOrderId);
       if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
         return { ...resolveGrandTechMatchState(candidate as Record<string, unknown>), payload: singleJson as Record<string, unknown> };
       }
