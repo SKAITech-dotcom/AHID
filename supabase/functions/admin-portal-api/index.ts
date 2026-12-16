@@ -527,7 +527,7 @@ Deno.serve(async (request) => {
             .range(from, to)),
           fetchAllRows((from, to) => admin
             .from('store_orders')
-            .select('id, reference, short_code, product_type, product_label, network, recipient, platform_price, fulfilment_status, payment_status, provider, provider_reference, provider_status, provider_state, provider_response, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
+            .select('id, agent_id, reference, short_code, product_type, product_label, network, recipient, platform_price, agent_earning, commission_credited, fulfilment_status, payment_status, provider, provider_reference, provider_status, provider_state, provider_response, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
             .eq('product_type', 'data_bundle')
             .order('created_at', { ascending: false })
             .range(from, to)),
@@ -612,6 +612,9 @@ Deno.serve(async (request) => {
           phone: o.recipient,
           network: o.network,
           amount: Number(o.platform_price || 0),
+          agentId: o.agent_id || null,
+          agentEarning: Number(o.agent_earning || 0),
+          commissionCredited: o.commission_credited === true,
           systemStatus: o.fulfilment_status || (o.payment_status === 'paid' ? 'processing' : o.payment_status),
           manualStatus: o.admin_status || null,
           manualStatusNote: o.admin_status_note || null,
@@ -689,7 +692,7 @@ Deno.serve(async (request) => {
             .order('created_at', { ascending: false }),
           admin
             .from('store_orders')
-            .select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, customer_name, customer_phone, created_at')
+            .select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, commission_credited, payment_status, fulfilment_status, customer_name, customer_phone, created_at')
             .order('created_at', { ascending: false })
             .limit(100),
           admin
@@ -1451,6 +1454,28 @@ Deno.serve(async (request) => {
       if (existingError) throw existingError;
       if (!existing) return json({ error: 'Order not found.' }, 404);
 
+      // A manual completion of a paid storefront order is a real settlement,
+      // not only a label change. The database RPC locks the order and credits
+      // the agent commission idempotently. Other admin statuses remain
+      // display-only and do not trigger payment, dispatch, or refunds.
+      if (table === 'store_orders' && ['successful', 'completed', 'delivered'].includes(requestedStatus)) {
+        const { data: completed, error: completionError } = await admin.rpc('admin_override_store_order_status', {
+          p_order_id: orderId,
+          p_status: requestedStatus,
+          p_note: note,
+          p_admin_id: caller.id,
+        });
+        if (completionError) return json({ success: false, error: completionError.message }, 400);
+        return json({
+          success: true,
+          orderType,
+          orderId,
+          manualStatus: 'completed',
+          manualStatusNote: note,
+          settlement: completed,
+        });
+      }
+
       const clear = requestedStatus === 'live' || requestedStatus === 'clear' || requestedStatus === '';
       const update = clear
         ? {
@@ -1959,7 +1984,7 @@ Deno.serve(async (request) => {
 
         if (orderType === 'store_order' || orderType === 'store_orders') {
           const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-          const select = 'id, agent_id, reference, short_code, provider, provider_reference, provider_response, fulfilment_status, payment_status, platform_price, refund_amount, wallet_debited';
+          const select = 'id, agent_id, reference, short_code, provider, provider_reference, provider_response, fulfilment_status, payment_status, platform_price, refund_amount, wallet_debited, admin_status';
           let order: Record<string, unknown> | null = null;
           let fetchErr: unknown = null;
           const candidates = uuidPattern.test(orderId)
@@ -2024,14 +2049,19 @@ Deno.serve(async (request) => {
           }).eq('id', order.id);
           if (providerLiveUpdateError) throw providerLiveUpdateError;
           const currentStatus = String(order.fulfilment_status || 'processing');
-          if (currentStatus === 'successful' && live.state !== 'successful') {
+          const manualCompletedOverride = ['successful', 'completed', 'delivered']
+            .includes(String(order.admin_status || '').toLowerCase());
+          if (currentStatus === 'successful' && live.state !== 'successful' && !manualCompletedOverride) {
             await admin.from('store_orders').update({
               fulfilment_status: 'processing',
               completed_at: null,
               provider_response: updatedResponse,
             }).eq('id', order.id).eq('fulfilment_status', 'successful');
           }
-          const isOpen = ['pending', 'processing'].includes(currentStatus) || (currentStatus === 'successful' && live.state !== 'successful');
+          const isOpen = !manualCompletedOverride && (
+            ['pending', 'processing'].includes(currentStatus) ||
+            (currentStatus === 'successful' && live.state !== 'successful')
+          );
           const providerReference = providerOrderId || live.providerOrderId || null;
 
           if (live.state === 'processing') {

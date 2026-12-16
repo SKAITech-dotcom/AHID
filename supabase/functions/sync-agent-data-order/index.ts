@@ -268,6 +268,8 @@ async function syncStoreDataOrders(
     const isPublicStoreOrder = (order.meta && typeof order.meta === 'object'
       && String((order.meta as Record<string, unknown>).source || '') === 'public_storefront')
       || String(order.reference || '').toUpperCase().startsWith('STR');
+    const manualCompletedOverride = ['successful', 'completed', 'delivered']
+      .includes(String(order.admin_status || '').toLowerCase());
     const stored = (order.provider_response && typeof order.provider_response === 'object')
       ? order.provider_response as Record<string, unknown>
       : {};
@@ -344,7 +346,11 @@ async function syncStoreDataOrders(
       updated_at: checkedAt,
     }).eq('id', order.id);
 
-        if (order.fulfilment_status === 'successful' && live.state !== 'successful') {
+    // Keep an explicit admin completion stable while still recording the
+    // provider's latest answer. The override is cleared by choosing Live.
+    if (manualCompletedOverride && live.state !== 'successful') continue;
+
+        if (order.fulfilment_status === 'successful' && live.state !== 'successful' && !manualCompletedOverride) {
       await supabase.from('store_orders').update({
         fulfilment_status: 'processing',
         completed_at: null,
