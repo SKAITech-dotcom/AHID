@@ -45,7 +45,7 @@ begin
 
   if v_order.product_type <> 'data_bundle'
      or (coalesce(v_order.meta ->> 'source', '') <> 'public_storefront'
-         and v_order.reference not like 'STR-%')
+         and upper(coalesce(v_order.reference, '')) not like 'STR%')
      or v_order.fulfilment_status <> 'successful'
      or v_order.payment_status <> 'paid' then
     return jsonb_build_object('success', false, 'reason', 'order_not_eligible');
@@ -125,7 +125,7 @@ begin
        and payment_status = 'paid'
        and commission_credited = false
        and (coalesce(meta ->> 'source', '') = 'public_storefront'
-            or reference like 'STR-%')
+            or upper(coalesce(reference, '')) like 'STR%')
   loop
     perform public.credit_store_order_profit(v_order.id);
   end loop;
