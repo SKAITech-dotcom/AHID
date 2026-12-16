@@ -956,7 +956,7 @@ function renderDataOrders(orders) {
 
     return `
     <tr>
-        <td><input type="checkbox" class="data-order-select" value="${escapeHtml(o.id)}" data-order-kind="${escapeHtml(o.kind)}" onchange="updateSelectedDataOrdersCount()" ${o.kind === 'legacy' ? 'disabled' : ''}></td>
+        <td><label style="display:flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;" title="Select this order for bulk override"><input type="checkbox" class="data-order-select" value="${escapeHtml(o.id)}" data-order-kind="${escapeHtml(o.kind)}" onchange="updateSelectedDataOrdersCount()" ${o.kind === 'legacy' ? 'disabled' : ''}><span style="font-size:.7rem;color:var(--text-muted);">Select</span></label></td>
         <td><strong style="color: var(--primary); font-family: monospace;">${escapeHtml(fiveCharacterAdminOrderCode(o.shortCode || o.orderId || o.reference))}</strong></td>
         <td><span class="badge badge-network">${escapeHtml(o.type || 'Data Order')}</span></td>
         <td style="white-space: nowrap;"><strong>${escapeHtml(o.agentName || 'Guest buyer')}</strong><br><small style="color: var(--text-dim);">Payment: ${escapeHtml(o.paymentPhone || 'Not recorded')}</small></td>
