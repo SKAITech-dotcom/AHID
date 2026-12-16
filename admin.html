@@ -1291,11 +1291,24 @@
                 </button>
               </div>
             </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;background:var(--sidebar-bg);border-radius:8px;">
+              <label style="display:flex;gap:6px;align-items:center;font-size:.8rem;"><input type="checkbox" id="selectAllDataOrders" onchange="toggleAllDataOrders(this.checked)"> Select visible orders</label>
+              <select id="bulkAdminStatusSelect" class="form-select" style="max-width:170px;">
+                <option value="completed">Completed</option>
+                <option value="processing">Processing</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="live">Clear override / Live</option>
+              </select>
+              <button class="btn btn-primary btn-sm" onclick="bulkOverrideDataOrders()"><i class="fa-solid fa-list-check"></i> Apply to selected</button>
+              <span id="selectedDataOrdersCount" style="color:var(--text-muted);font-size:.78rem;">0 selected</span>
+            </div>
 
             <div class="table-container">
               <table>
                 <thead>
                   <tr>
+                    <th><input type="checkbox" aria-label="Select all visible orders" onchange="toggleAllDataOrders(this.checked)"></th>
                     <th>Order ID</th>
                     <th>Product</th>
                     <th>Agent / Payment</th>
@@ -1312,7 +1325,7 @@
                   </tr>
                 </thead>
                 <tbody id="dataOrdersTbody">
-                  <tr><td colspan="13" style="text-align: center; color: var(--text-muted); padding: 16px;">Loading live data transactions…</td></tr>
+                  <tr><td colspan="14" style="text-align: center; color: var(--text-muted); padding: 16px;">Loading live data transactions…</td></tr>
                 </tbody>
               </table>
             </div>

@@ -696,7 +696,7 @@ async function loadDataModuleData(options = {}) {
       fetchAllRows((from, to) => supabase.from('agent_data_orders').select('id, agent_id, provider_reference, short_code, provider_name, provider_order_id, provider_status, provider_state, phone, network_type, volume_mb, amount, status, admin_status, admin_status_note, admin_status_updated_at, failure_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
       fetchAllRows((from, to) => supabase.from('public_data_orders').select('id, agent_id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, customer_phone, customer_name, network_type, volume_mb, sale_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
       fetchAllRows((from, to) => supabase.from('orders').select('id, agent_id, reference, short_code, network, bundle_size, recipient_phone, amount, status, admin_status, admin_status_note, admin_status_updated_at, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('store_orders').select('id, agent_id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('store_orders').select('id, agent_id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, agent_earning, commission_credited, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
       supabase.from('bundle_catalog').select('bundle_id, network, title, volume_mb, price, provider_cost, active, inactive_reason, updated_at').order('network').order('volume_mb'),
       fetchAllRows((from, to) => supabase.from('agents').select('id, full_name, agent_code, phone').order('created_at', { ascending: false }).range(from, to)),
     ]);
@@ -813,6 +813,8 @@ async function loadDataModuleData(options = {}) {
         phone: o.recipient || o.customer_phone,
         network: o.network,
         amount: Number(o.platform_price || o.sale_amount || 0),
+        agentEarning: Number(o.agent_earning || 0),
+        commissionCredited: o.commission_credited === true,
         systemStatus,
         manualStatus: o.admin_status || '',
         manualStatusNote: o.admin_status_note || '',
@@ -866,7 +868,7 @@ function renderDataOrders(orders) {
   if (!tbody) return;
 
   if (!orders.length) {
-    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; color: var(--text-muted); padding: 16px;">No data orders found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="14" style="text-align: center; color: var(--text-muted); padding: 16px;">No data orders found.</td></tr>';
     return;
   }
 
@@ -903,6 +905,9 @@ function renderDataOrders(orders) {
     const adminStatusNote = o.manualStatusNote ? `<div style="color: var(--text-dim); font-size: 0.7rem; margin-top: 4px;">${escapeHtml(o.manualStatusNote)}</div>` : '';
     const adminStatusBadge = o.manualStatus
       ? `<div style="margin-top: 4px;"><span class="badge badge-primary"><i class="fa-solid fa-user-shield"></i> Admin override</span>${adminStatusNote}</div>`
+      : '';
+    const commissionBadge = o.kind === 'store_orders'
+      ? `<div style="margin-top:4px;"><span class="badge ${o.commissionCredited ? 'badge-success' : 'badge-pending'}"><i class="fa-solid fa-coins"></i> ${o.commissionCredited ? 'Agent credited' : 'Commission pending'}</span></div>`
       : '';
 
     const providerBadge = `<span class="badge ${String(o.provider || '').toLowerCase().includes('grand') ? 'badge-primary' : 'badge-network'}">${escapeHtml(o.provider || 'Swift')}</span>`;
@@ -951,6 +956,7 @@ function renderDataOrders(orders) {
 
     return `
     <tr>
+        <td><input type="checkbox" class="data-order-select" value="${escapeHtml(o.id)}" data-order-kind="${escapeHtml(o.kind)}" onchange="updateSelectedDataOrdersCount()" ${o.kind === 'legacy' ? 'disabled' : ''}></td>
         <td><strong style="color: var(--primary); font-family: monospace;">${escapeHtml(fiveCharacterAdminOrderCode(o.shortCode || o.orderId || o.reference))}</strong></td>
         <td><span class="badge badge-network">${escapeHtml(o.type || 'Data Order')}</span></td>
         <td style="white-space: nowrap;"><strong>${escapeHtml(o.agentName || 'Guest buyer')}</strong><br><small style="color: var(--text-dim);">Payment: ${escapeHtml(o.paymentPhone || 'Not recorded')}</small></td>
@@ -960,7 +966,7 @@ function renderDataOrders(orders) {
         <td><strong>${money(o.amount)}</strong></td>
         <td>${providerBadge}</td>
         <td>${statusBadge}</td>
-        <td><span class="badge ${orderStatusClass}">${orderStatusLabel}</span>${adminStatusBadge}</td>
+        <td><span class="badge ${orderStatusClass}">${orderStatusLabel}</span>${adminStatusBadge}${commissionBadge}</td>
         <td><code style="font-size: 0.72rem; word-break: break-all;">${escapeHtml(o.providerReference || '—')}</code></td>
         <td style="color: var(--text-dim); font-size: 0.74rem;">${new Date(o.createdAt).toLocaleString()}</td>
         <td><div style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">${adminStatusButton}${eventButton}${actions}</div></td>
@@ -987,6 +993,66 @@ function filterDataOrders() {
   });
 
   renderDataOrders(filtered);
+}
+
+function updateSelectedDataOrdersCount() {
+  const selected = document.querySelectorAll('.data-order-select:checked').length;
+  const label = document.getElementById('selectedDataOrdersCount');
+  if (label) label.textContent = `${selected} selected`;
+}
+
+function toggleAllDataOrders(checked) {
+  document.querySelectorAll('.data-order-select:not(:disabled)').forEach((input) => {
+    input.checked = Boolean(checked);
+  });
+  updateSelectedDataOrdersCount();
+}
+
+async function bulkOverrideDataOrders() {
+  const selected = [...document.querySelectorAll('.data-order-select:checked')]
+    .map((input) => ({ orderId: input.value, orderType: input.dataset.orderKind }))
+    .filter((item) => item.orderId && item.orderType);
+  if (!selected.length) {
+    showToast('Select at least one order first.', 'info');
+    return;
+  }
+
+  const status = document.getElementById('bulkAdminStatusSelect')?.value || 'completed';
+  const note = window.prompt('Admin note for the selected orders (optional):', '') || '';
+  const label = status === 'live' ? 'clear the override on' : `set ${status} for`;
+  if (!window.confirm(`Are you sure you want to ${label} ${selected.length} selected order${selected.length === 1 ? '' : 's'}?`)) return;
+
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    let succeeded = 0;
+    const failures = [];
+    for (const item of selected) {
+      const res = await supabase.functions.invoke('admin-portal-api', {
+        body: {
+          action: 'set-admin-order-status',
+          orderType: item.orderType,
+          orderId: item.orderId,
+          status,
+          note,
+        },
+        headers: { Authorization: `Bearer ${session?.access_token || ''}` },
+      });
+      if (res.error || !res.data?.success) {
+        failures.push(res.data?.error || res.error?.message || item.orderId);
+      } else {
+        succeeded += 1;
+      }
+    }
+    showToast(`${succeeded} order${succeeded === 1 ? '' : 's'} updated${failures.length ? `; ${failures.length} failed` : ''}.`, failures.length ? 'error' : 'success');
+    await loadDataModuleData({ syncLive: false });
+  } catch (err) {
+    console.error('bulkOverrideDataOrders error:', err);
+    showToast('Bulk status update failed: ' + (err.message || err), 'error');
+  } finally {
+    const selectAll = document.getElementById('selectAllDataOrders');
+    if (selectAll) selectAll.checked = false;
+    updateSelectedDataOrdersCount();
+  }
 }
 
 async function syncOrderStatus(orderType, orderId) {
@@ -1818,7 +1884,7 @@ async function loadStoresData() {
   try {
     const [storesRes, ordersRes] = await Promise.all([
       supabase.from('agent_stores').select('id, agent_id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, phone, agent_code)').order('created_at', { ascending: false }),
-      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, provider_status, provider_state, last_status_checked_at, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
+      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, commission_credited, payment_status, fulfilment_status, provider_status, provider_state, admin_status, admin_status_note, last_status_checked_at, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
     ]);
 
     const stores = storesRes.data || [];
@@ -1916,8 +1982,8 @@ function renderStoreOrders(orders) {
       <td style="color: #34d399;">${money(o.agent_earning)}</td>
       <td style="color: #60a5fa;">${money(o.platform_revenue)}</td>
       <td><span class="badge ${o.payment_status === 'paid' ? 'badge-success' : 'badge-pending'}">${o.payment_status === 'paid' ? 'APPROVED' : 'UNAPPROVED'}</span></td>
-      <td><span class="badge ${o.fulfilment_status === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.fulfilment_status)}</span></td>
-      <td><span class="badge ${o.provider_state === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(String(o.provider_state || o.provider_status || 'UNKNOWN').toUpperCase())}</span></td>
+      <td><span class="badge ${['successful', 'completed', 'delivered'].includes(String(o.admin_status || o.fulfilment_status).toLowerCase()) ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.admin_status || o.fulfilment_status)}</span>${o.admin_status ? '<br><small style="color:var(--text-muted);">Admin override</small>' : ''}</td>
+      <td><span class="badge ${o.provider_state === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(String(o.provider_state || o.provider_status || 'UNKNOWN').toUpperCase())}</span><br><span class="badge ${o.commission_credited ? 'badge-success' : 'badge-pending'}"><i class="fa-solid fa-coins"></i> ${o.commission_credited ? 'Agent credited' : 'Commission pending'}</span></td>
       <td style="color: var(--text-dim); font-size: 0.74rem;">${new Date(o.created_at).toLocaleString()}</td>
     </tr>
   `).join('');
@@ -3747,6 +3813,9 @@ window.toggleSystemBundleStock = toggleSystemBundleStock;
 window.switchDataSubTab = switchDataSubTab;
 window.filterDataCatalog = filterDataCatalog;
 window.filterDataOrders = filterDataOrders;
+window.toggleAllDataOrders = toggleAllDataOrders;
+window.updateSelectedDataOrdersCount = updateSelectedDataOrdersCount;
+window.bulkOverrideDataOrders = bulkOverrideDataOrders;
 window.syncOrderStatus = syncOrderStatus;
 window.syncAllActiveDataOrders = syncAllActiveDataOrders;
 window.openCancelOrderModal = openCancelOrderModal;
