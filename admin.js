@@ -89,22 +89,33 @@ function statusLabelFromState(value) {
 
 function resolveProviderStatus(providerStatus, providerState, providerResponse, internalStatus) {
   const response = providerResponse && typeof providerResponse === 'object' ? providerResponse : {};
-  const candidates = [
-    providerStatus,
+  const hasLiveAnswer = [
     response.lastProviderStatus,
+    response.lastProviderState,
+    response.lastStatusCheckedAt,
+    response.syncedAt,
+    response.livePayload,
+  ].some((value) => value !== null && value !== undefined && String(value).trim() !== '');
+  const candidates = [
+    response.lastProviderStatus,
+    response.lastProviderState,
+    providerStatus,
+    providerState,
     response.providerStatus,
     response.status,
-    providerState,
-    response.lastProviderState,
   ];
   for (const candidate of candidates) {
     const text = candidate === null || candidate === undefined ? '' : String(candidate).trim();
-    if (!UNKNOWN_STATUS_VALUES.has(text.toLowerCase())) return text;
+    const normalized = text.toLowerCase().replace(/[-\s]+/g, '_');
+    if (!UNKNOWN_STATUS_VALUES.has(normalized)
+      && (hasLiveAnswer || !['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(normalized))) {
+      return text;
+    }
   }
-  return statusLabelFromState(internalStatus) || 'PROCESSING';
+  return hasLiveAnswer ? (statusLabelFromState(providerState) || 'PROVIDER STATUS UNAVAILABLE') : 'PROVIDER STATUS UNAVAILABLE';
 }
 
-function safeProviderStatus(value, fallback = 'PROCESSING') {
+function safeProviderStatus(value, fallback = 'PROVIDER STATUS UNAVAILABLE') {
   const text = value === null || value === undefined ? '' : String(value).trim();
   return UNKNOWN_STATUS_VALUES.has(text.toLowerCase()) ? fallback : text;
 }
@@ -994,7 +1005,7 @@ function renderDataOrders(orders) {
       : `<button class="btn btn-secondary btn-sm" onclick="openProviderStatusHistory('${o.kind}', '${o.id}')" title="View provider status events">
           <i class="fa-solid fa-list-check"></i> Events
         </button>`;
-    const adminStatusButton = `<button class="btn btn-secondary btn-sm" onclick="openAdminStatusModal('${o.kind}', '${o.id}')" title="Set a display-only recovery status">
+    const adminStatusButton = `<button class="btn btn-secondary btn-sm" onclick="openAdminStatusModal('${o.kind}', '${o.id}')" title="Set an admin status or refund a failed agent order">
         <i class="fa-solid fa-user-shield"></i> Admin Status
       </button>`;
 
@@ -2690,20 +2701,20 @@ async function submitCancelOrder() {
 }
 
 // -----------------------------------------------------------------------------
-// ADMIN STATUS OVERRIDE (DISPLAY-ONLY RECOVERY NOTE)
+// ADMIN STATUS OVERRIDE (AGENT FAILURE ALSO REFUNDS THE WALLET)
 // -----------------------------------------------------------------------------
 let pendingAdminStatusOrder = null;
 
 function openAdminStatusModal(orderType, orderId) {
   const order = cachedDataOrders.find((item) => item.kind === orderType && item.id === orderId)
     || (orderType === 'public_data' ? cachedNonAgentHistory.find((item) => item.id === orderId) : null);
-  pendingAdminStatusOrder = { orderType, orderId };
+  pendingAdminStatusOrder = { orderType, orderId, amount: Number(order?.amount || 0) };
   const detailsEl = document.getElementById('adminStatusOrderDetails');
   if (detailsEl) {
     detailsEl.innerHTML = `
       <div><strong>Order:</strong> <span style="font-family: monospace;">${escapeHtml(order?.orderId || order?.orderCode || order?.reference || orderId)}</span></div>
       <div style="margin-top: 4px;"><strong>System status:</strong> ${escapeHtml(order?.systemStatus || order?.status || 'Unknown')} · <strong>Provider:</strong> ${escapeHtml(order?.provider || 'Unknown')}</div>
-      <div style="margin-top: 4px; color: var(--text-muted);">The provider live status and payment/wallet settlement continue independently.</div>
+      <div style="margin-top: 4px; color: var(--text-muted);">Provider status remains live. Marking an Agent Dashboard order failed also refunds its exact wallet debit.</div>
     `;
   }
   const select = document.getElementById('adminStatusSelect');
@@ -2722,6 +2733,10 @@ async function submitAdminStatus() {
   if (!pendingAdminStatusOrder) return;
   const status = document.getElementById('adminStatusSelect')?.value || 'live';
   const note = document.getElementById('adminStatusNoteInput')?.value.trim() || '';
+  if (status === 'failed' && pendingAdminStatusOrder.orderType === 'data') {
+    const amount = money(pendingAdminStatusOrder.amount || 0);
+    if (!window.confirm(`Mark this agent order failed and refund ${amount}? The refund is applied once using the original wallet debit.`)) return;
+  }
   const btn = document.getElementById('btnSaveAdminStatus');
   if (btn) {
     btn.disabled = true;
@@ -2743,7 +2758,13 @@ async function submitAdminStatus() {
     if (res.error || !res.data?.success) {
       throw new Error(res.data?.error || res.error?.message || 'Admin status update failed.');
     }
-    showToast(status === 'live' ? 'Admin override cleared; live status is now displayed.' : 'Admin status saved. Live provider updates remain active.', 'success');
+    const refundAmount = Number(res.data?.settlement?.refundAmount || 0);
+    const successMessage = status === 'failed' && pendingAdminStatusOrder.orderType === 'data'
+      ? `Order marked failed. Agent refunded ${money(refundAmount || pendingAdminStatusOrder.amount || 0)}.`
+      : status === 'live'
+        ? 'Admin override cleared; live status is now displayed.'
+        : 'Admin status saved. Live provider updates remain active.';
+    showToast(successMessage, 'success');
     const refreshNonAgentHistory = pendingAdminStatusOrder.orderType === 'public_data';
     closeAdminStatusModal();
     await loadDataModuleData({ syncLive: false });

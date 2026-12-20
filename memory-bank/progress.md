@@ -240,3 +240,10 @@ _Keep bullets factual and small; link issues or PRs when useful._
 - Updated `admin-public-data-history`, `admin-portal-api`, and `manage-store-admin` with the same status/amount rules.
 - Added migration `20261220000000_admin_order_status_and_totals.sql` to repair blank statuses, ensure columns exist, and return paid store-order, public-order, combined order, and overall deposit totals from the wallet RPC.
 - `node --check` and `git diff --check` passed. Local SQL lint could not connect because Docker Supabase is not running; linked migration inspection requires a Supabase access token.
+
+## 2026-12-20 — Provider status truth and failed agent refunds
+
+- Initial provider acceptance is no longer shown as a current `PROCESSING` result; the admin portal displays the latest live provider answer or `PROVIDER STATUS UNAVAILABLE`.
+- Provider-reported failed/cancelled agent orders continue through `settle_agent_data_order` and refund the original wallet debit exactly once.
+- Agent Dashboard admin `Failed` overrides now call `admin_override_agent_data_order_status`, which locks the order, refunds the exact amount, records the provider refund audit, and prevents later polling from reopening it. Applied `20261220010000_admin_failed_agent_order_refund.sql` and deployed the three affected functions.
+- Added GrandTech legacy provider-order-ID recovery to the admin sync path. Frontend syntax and diff checks pass; live money-moving E2E was not run.

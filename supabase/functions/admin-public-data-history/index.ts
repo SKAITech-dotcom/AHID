@@ -41,17 +41,24 @@ function actualPaymentAmount(row: OrderRow): number {
   return Number.isFinite(sale) ? sale + (Number.isFinite(fee) ? fee : 0) : 0;
 }
 
-function resolvedProviderStatus(providerStatus: unknown, providerState: unknown, fallback: unknown): string {
-  const candidates = [providerStatus, providerState];
+function resolvedProviderStatus(providerStatus: unknown, providerState: unknown, fallback: unknown, providerResponse: unknown = {}): string {
+  const response = providerResponse && typeof providerResponse === 'object'
+    ? providerResponse as Record<string, unknown>
+    : {};
+  const hasLiveAnswer = [
+    response.lastProviderStatus,
+    response.lastProviderState,
+    response.lastStatusCheckedAt,
+    response.livePayload,
+  ].some((value) => value !== null && value !== undefined && String(value).trim() !== '');
+  const candidates = [response.lastProviderStatus, response.lastProviderState, providerStatus, providerState];
   for (const candidate of candidates) {
     const value = text(candidate);
-    if (value && !['unknown', 'n/a', 'na', 'null', 'undefined'].includes(value.toLowerCase())) return value;
+    const normalized = value.toLowerCase().replace(/[-\s]+/g, '_');
+    if (value && !['unknown', 'n/a', 'na', 'null', 'undefined'].includes(normalized)
+      && (hasLiveAnswer || !['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(normalized))) return value;
   }
-  const state = text(fallback).toLowerCase();
-  if (['successful', 'success', 'completed', 'delivered', 'approved'].includes(state)) return 'DELIVERED';
-  if (['failed', 'failure', 'rejected', 'error'].includes(state)) return 'FAILED';
-  if (state === 'pending_payment') return 'AWAITING PAYMENT';
-  return 'PROCESSING';
+  return 'PROVIDER STATUS UNAVAILABLE';
 }
 
 function isOpen(status: string): boolean {
@@ -98,7 +105,7 @@ Deno.serve(async (request) => {
       const reference = providerReference(row, stored);
       let status = internalStatus(row);
       const manualStatus = text(row.admin_status).toLowerCase();
-      let providerStatus = resolvedProviderStatus(stored.lastProviderStatus || stored.providerStatus, stored.lastProviderState, status);
+      let providerStatus = resolvedProviderStatus(stored.lastProviderStatus || stored.providerStatus, stored.lastProviderState, status, stored);
       let providerState = text(stored.lastProviderState);
       let checkedAt = text(stored.lastStatusCheckedAt) || null;
 

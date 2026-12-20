@@ -2381,7 +2381,7 @@
     <div class="modal-body">
       <div id="adminStatusOrderDetails" style="padding: 10px; background: var(--sidebar-bg); border-radius: 6px; font-size: 0.82rem; margin-bottom: 14px;"></div>
       <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0 0 14px;">
-        Use this when a provider resends or recovers an order that was previously marked failed. This is a display-only override: live provider status, payment confirmation, wallet debits, and refunds continue independently.
+        Provider status is read from the provider’s latest response. For an Agent Dashboard order, choosing Failed sets the real order status to failed and refunds the exact wallet debit once; other admin statuses are labels only.
       </p>
       <div class="form-group">
         <label class="form-label">Status to display</label>

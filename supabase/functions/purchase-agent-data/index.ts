@@ -123,7 +123,10 @@ Deno.serve(async (request) => {
     await admin.from('agent_data_orders').update({
       provider_status: 'PROCESSING',
       provider_state: 'processing',
-      last_status_checked_at: new Date().toISOString(),
+      // The purchase response only confirms provider acceptance. This is not
+      // a live status check, so leave the checked-at field empty until the
+      // provider's order-status endpoint is queried.
+      last_status_checked_at: null,
     }).eq('id', orderId);
 
     // A successful purchase response only means the provider accepted the

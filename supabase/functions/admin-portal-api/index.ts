@@ -3,7 +3,14 @@ import type { adminClient } from '../_shared/supabase.ts';
 import { dispatchAirtimeTopup } from '../_shared/airtimeProvider.ts';
 import { callUtilityProvider } from '../_shared/utilityProvider.ts';
 import { hubtelRequest } from '../_shared/hubtelClient.ts';
-import { activeDataProvider, fetchDataOrderStatus, providerForBundle, resolveDataPackage } from '../_shared/dataProvider.ts';
+import {
+  activeDataProvider,
+  fetchDataOrderStatus,
+  providerForBundle,
+  recoverGrandTechOrderIdFromProvider,
+  recoverGrandTechOrderIdFromStored,
+  resolveDataPackage,
+} from '../_shared/dataProvider.ts';
 import { requestProviderCancellation } from '../_shared/providerCancellation.ts';
 import { recordProviderRefund, refundWallet } from '../_shared/wallet.ts';
 import { requireSystemServiceAvailable, SYSTEM_SERVICE_LABELS, type SystemServiceKey } from '../_shared/systemControls.ts';
@@ -74,19 +81,30 @@ function resolvedProviderStatus(
   const response = providerResponse && typeof providerResponse === 'object'
     ? providerResponse as Record<string, unknown>
     : {};
-  const candidates = [
-    providerStatus,
+  const hasLiveAnswer = [
     response.lastProviderStatus,
+    response.lastProviderState,
+    response.lastStatusCheckedAt,
+    response.syncedAt,
+    response.livePayload,
+  ].some((value) => value !== null && value !== undefined && String(value).trim() !== '');
+  const candidates = [
+    response.lastProviderStatus,
+    response.lastProviderState,
+    providerStatus,
+    providerState,
     response.providerStatus,
     response.status,
-    providerState,
-    response.lastProviderState,
   ];
   for (const candidate of candidates) {
     const text = String(candidate ?? '').trim();
-    if (!UNKNOWN_PROVIDER_STATUS.has(text.toLowerCase())) return text;
+    const normalized = text.toLowerCase().replace(/[-\s]+/g, '_');
+    if (!UNKNOWN_PROVIDER_STATUS.has(normalized)
+      && (hasLiveAnswer || !['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(normalized))) {
+      return text;
+    }
   }
-  return statusLabelFromState(internalStatus) || 'PROCESSING';
+  return hasLiveAnswer ? (statusLabelFromState(providerState) || 'PROVIDER STATUS UNAVAILABLE') : 'PROVIDER STATUS UNAVAILABLE';
 }
 
 function actualPaymentAmount(order: Record<string, unknown>): number {
@@ -1503,6 +1521,26 @@ Deno.serve(async (request) => {
       if (existingError) throw existingError;
       if (!existing) return json({ error: 'Order not found.' }, 404);
 
+      // A failed Agent Dashboard override is a real failure, not only a label.
+      // The database RPC locks the order, refunds the exact original wallet
+      // debit, and remains idempotent if a provider poll already refunded it.
+      if (table === 'agent_data_orders' && requestedStatus === 'failed') {
+        const { data: failedOrder, error: failedOrderError } = await admin.rpc('admin_override_agent_data_order_status', {
+          p_order_id: orderId,
+          p_note: note,
+          p_admin_id: caller.id,
+        });
+        if (failedOrderError) return json({ success: false, error: failedOrderError.message }, 400);
+        return json({
+          success: true,
+          orderType,
+          orderId,
+          manualStatus: 'failed',
+          manualStatusNote: note,
+          settlement: failedOrder,
+        });
+      }
+
       // A manual completion of a paid storefront order is a real settlement,
       // not only a label change. The database RPC locks the order and credits
       // the agent commission idempotently. Other admin statuses remain
@@ -1750,7 +1788,7 @@ Deno.serve(async (request) => {
           if (uuidPattern.test(orderId)) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, status, amount, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('id', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1759,7 +1797,7 @@ Deno.serve(async (request) => {
           if (!order && !fetchErr) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, status, amount, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('provider_reference', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1768,7 +1806,7 @@ Deno.serve(async (request) => {
           if (!order && !fetchErr) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, status, amount, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('short_code', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1788,10 +1826,20 @@ Deno.serve(async (request) => {
           const storedProviderResponse = (order.provider_response && typeof order.provider_response === 'object')
             ? order.provider_response as Record<string, unknown>
             : {};
-          const providerOrderId = String(
+          let providerOrderId = String(
             order.provider_order_id || storedProviderResponse.providerOrderId ||
             storedProviderResponse.orderId || storedProviderResponse.providerReference || '',
           );
+          if (!providerOrderId && providerName.toLowerCase().includes('grandtech')) {
+            const recoveryInput = {
+              phone: String(order.phone || ''),
+              network: String(order.network_type || ''),
+              volumeMb: Number(order.volume_mb || 0),
+              createdAt: String(order.created_at || ''),
+            };
+            providerOrderId = recoverGrandTechOrderIdFromStored(storedProviderResponse, recoveryInput) || '';
+            if (!providerOrderId) providerOrderId = await recoverGrandTechOrderIdFromProvider(recoveryInput) || '';
+          }
           const ref = String(order.provider_reference || '');
 
           // Fetch live status – catch any error (missing API key, network
@@ -1833,6 +1881,7 @@ Deno.serve(async (request) => {
           // PENDING/PROCESSING → processing (no change)
           // FAILED → failed
           const terminalState = live.state === 'successful' || live.state === 'failed' || live.state === 'cancelled';
+          const adminFailedOverride = String(order.admin_status || '').toLowerCase() === 'failed';
           if (live.state === 'processing' && String(order.status) === 'successful') {
             const { error: reopenError } = await admin.from('agent_data_orders').update({
               status: 'processing',
@@ -1845,7 +1894,7 @@ Deno.serve(async (request) => {
           if (live.state !== 'processing' && String(order.status) === 'successful' && live.state !== 'successful') {
             await admin.from('agent_data_orders').update({ status: 'processing', completed_at: null }).eq('id', order.id).eq('status', 'successful');
           }
-          if (terminalState) {
+          if (terminalState && !adminFailedOverride) {
             const { error: providerUpdateError } = await admin.from('agent_data_orders').update({
               provider_order_id: order.provider_order_id || live.providerOrderId || null,
               provider_status: live.status,
@@ -1885,7 +1934,7 @@ Deno.serve(async (request) => {
               agentId: String(order.agent_id || ''),
               provider: providerName,
               providerStatus: live.status,
-              internalStatus: String(order.status || 'processing'),
+              internalStatus: adminFailedOverride ? 'failed' : String(order.status || 'processing'),
               payload: live.payload,
             });
           }
@@ -1894,7 +1943,7 @@ Deno.serve(async (request) => {
             success: true,
             provider: providerName,
             providerStatus: live.status,
-            orderState: live.state,
+            orderState: adminFailedOverride ? 'failed' : live.state,
             message: `Synchronized with ${providerName}: Status is ${live.status} (${live.state})`,
           });
         }
