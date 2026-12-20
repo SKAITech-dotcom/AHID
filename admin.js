@@ -2042,14 +2042,22 @@ async function loadWalletsData() {
     const { data: lifetimeTotals, error: lifetimeTotalsError } = await supabase.rpc('get_admin_wallet_lifetime_totals');
     if (lifetimeTotalsError) throw lifetimeTotalsError;
 
-    const [walletsRes, agentsRes, profilesRes] = await Promise.all([
+    const [walletsRes, agentsRes, profilesRes, storeOrdersRes, publicOrdersRes] = await Promise.all([
       supabase.from('wallets').select('id, balance, sales, deposits, commission_balance, total_commission_earned, updated_at'),
       supabase.from('agents').select('id, full_name, phone, agent_code, role, created_at'),
-      supabase.from('profiles').select('id, full_name, phone, agent_code')
+      supabase.from('profiles').select('id, full_name, phone, agent_code'),
+      supabase.from('store_orders').select('payment_status, sale_amount, payment_fee, payment_fee_amount, payment_gross_amount'),
+      supabase.from('public_data_orders').select('status, sale_amount, payment_fee_amount, paystack_fee_amount, payment_gross_amount, paystack_gross_amount')
     ]);
     if (walletsRes.error) throw walletsRes.error;
     if (agentsRes.error) throw agentsRes.error;
     if (profilesRes.error) throw profilesRes.error;
+
+    const paidAmount = (order) => actualPaymentAmount(order);
+    const storePaidOrders = (storeOrdersRes.data || []).filter((order) => order.payment_status === 'paid');
+    const publicPaidOrders = (publicOrdersRes.data || []).filter((order) => ['processing', 'successful'].includes(String(order.status || '').toLowerCase()));
+    const storeOrderAmount = storePaidOrders.reduce((sum, order) => sum + paidAmount(order), 0);
+    const publicOrderAmount = publicPaidOrders.reduce((sum, order) => sum + paidAmount(order), 0);
 
     const agentMap = new Map();
     for (const a of agentsRes.data || []) agentMap.set(a.id, a);
@@ -2080,9 +2088,9 @@ async function loadWalletsData() {
       walletsTotalCommission: Number(lifetimeTotals?.commissionBalance || 0),
       walletsTotalDeposits: Number(lifetimeTotals?.deposits || 0),
       walletsTotalSales: Number(lifetimeTotals?.sales || 0),
-      walletsTotalOrderAmount: Number(lifetimeTotals?.orderAmount || 0),
-      walletsTotalStoreOrders: Number(lifetimeTotals?.storeOrderAmount || 0),
-      walletsTotalPublicOrders: Number(lifetimeTotals?.publicOrderAmount || 0),
+      walletsTotalOrderAmount: Number(lifetimeTotals?.orderAmount ?? storeOrderAmount + publicOrderAmount),
+      walletsTotalStoreOrders: Number(lifetimeTotals?.storeOrderAmount ?? storeOrderAmount),
+      walletsTotalPublicOrders: Number(lifetimeTotals?.publicOrderAmount ?? publicOrderAmount),
     };
     Object.entries(summaryFields).forEach(([id, value]) => {
       const element = document.getElementById(id);
