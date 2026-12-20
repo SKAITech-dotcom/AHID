@@ -247,3 +247,9 @@ _Keep bullets factual and small; link issues or PRs when useful._
 - Provider-reported failed/cancelled agent orders continue through `settle_agent_data_order` and refund the original wallet debit exactly once.
 - Agent Dashboard admin `Failed` overrides now call `admin_override_agent_data_order_status`, which locks the order, refunds the exact amount, records the provider refund audit, and prevents later polling from reopening it. Applied `20261220010000_admin_failed_agent_order_refund.sql` and deployed the three affected functions.
 - Added GrandTech legacy provider-order-ID recovery to the admin sync path. Frontend syntax and diff checks pass; live money-moving E2E was not run.
+
+## 2026-12-20 — GrandTech nested status repair
+
+- Fixed `findGrandTechOrderById` so a response wrapper cannot hide the nested order's actual package status; terminal package failures/successes now produce `FAILED`/`DELIVERED` and use the existing settlement/refund path.
+- Admin live reconciliation now checks every active order in batches instead of only the first 15. Deployed the shared parser to admin, agent sync, guest tracking, and public order functions.
+- Live inspection found one stuck processing row (`4DZSK`) with a saved nested `FAILED` provider payload and GHS 4.30 amount; it will be reconciled by the deployed admin refresh. Direct Management SQL cannot invoke the server-only refund RPC because it runs as the login role.

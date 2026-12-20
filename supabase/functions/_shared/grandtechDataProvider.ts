@@ -87,8 +87,17 @@ function findGrandTechOrderById(value: unknown, providerOrderId: string): Record
   }
   const record = recordValue(value);
   if (!record) return null;
-  const directId = extractGrandTechOrderId(record) ?? (record.id !== undefined ? String(record.id) : '');
-  if (directId === String(providerOrderId)) return record;
+  // Do not use extractGrandTechOrderId here: it intentionally searches nested
+  // payloads, but a response wrapper can contain the real orderId while having
+  // no status/packages of its own. Returning that wrapper loses the provider's
+  // actual delivery state. Match only IDs owned by this object, then recurse.
+  const directId = ['orderId', 'order_id', 'providerOrderId']
+    .map((key) => record[key])
+    .find((candidate) => candidate !== undefined && candidate !== null && String(candidate).trim());
+  const exactId = directId !== undefined
+    ? String(directId).trim()
+    : record.id !== undefined ? String(record.id).trim() : '';
+  if (exactId === String(providerOrderId)) return record;
   for (const key of ['payload', 'data', 'result', 'order', 'orders']) {
     const found = findGrandTechOrderById(record[key], providerOrderId);
     if (found) return found;
@@ -353,7 +362,16 @@ function resolveGrandTechMatchState(match: Record<string, unknown>): { state: Gr
     state = 'successful';
   }
 
-  const statusLabel = orderRawStatus || packageStatuses.join(',') || 'UNKNOWN';
+  // A wrapper/order-level status can remain PROCESSING while its package has
+  // already reached a terminal state. Never let that stale parent label hide
+  // the package result that determines settlement.
+  const statusLabel = state === 'failed'
+    ? 'FAILED'
+    : state === 'cancelled'
+      ? 'CANCELLED'
+      : state === 'successful' && (!orderRawStatus || mapGrandTechOrderState(orderRawStatus) === 'processing')
+        ? 'DELIVERED'
+        : orderRawStatus || packageStatuses.join(',') || 'UNKNOWN';
   return {
     state,
     status: statusLabel,

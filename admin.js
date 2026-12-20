@@ -907,7 +907,7 @@ async function loadDataModuleData(options = {}) {
           && (['pending', 'processing'].includes(status) || staleTerminal || status === 'successful');
       });
       if (activeOrders.length) {
-        const changed = await syncActiveDataOrders(activeOrders.slice(0, 15));
+        const changed = await syncActiveDataOrders(activeOrders);
         if (changed > 0) await loadDataModuleData({ syncLive: false });
       }
     }
@@ -1134,14 +1134,22 @@ async function syncActiveDataOrders(orders) {
   const { data: { session } } = await supabase.auth.getSession();
   let updatedCount = 0;
 
-  for (const order of orders) {
-    try {
-      const { data, error } = await supabase.functions.invoke('admin-portal-api', {
-        body: { action: 'sync-order-status', orderType: order.kind, orderId: order.id },
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-      });
-      if (!error && data?.success) updatedCount++;
-    } catch (_) { /* leave this order visible for the next reconciliation */ }
+  // Keep the live checks concurrent in small batches so every active order is
+  // reconciled without making the admin refresh wait on a single long chain.
+  for (let offset = 0; offset < orders.length; offset += 4) {
+    const batch = orders.slice(offset, offset + 4);
+    const results = await Promise.all(batch.map(async (order) => {
+      try {
+        const { data, error } = await supabase.functions.invoke('admin-portal-api', {
+          body: { action: 'sync-order-status', orderType: order.kind, orderId: order.id },
+          headers: { Authorization: `Bearer ${session?.access_token}` },
+        });
+        return !error && data?.success;
+      } catch (_) {
+        return false;
+      }
+    }));
+    updatedCount += results.filter(Boolean).length;
   }
   return updatedCount;
 }
@@ -1160,7 +1168,7 @@ async function syncAllActiveDataOrders() {
   }
 
   showToast(`Checking live provider status for ${pendingOrders.length} active orders…`, 'info');
-  const updatedCount = await syncActiveDataOrders(pendingOrders.slice(0, 15));
+  const updatedCount = await syncActiveDataOrders(pendingOrders);
 
   showToast(`Synchronized ${updatedCount} orders with live provider APIs (Swift, GrandTech).`, 'success');
   await loadDataModuleData({ syncLive: false });

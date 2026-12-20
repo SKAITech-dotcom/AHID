@@ -76,6 +76,7 @@ Deno.serve(async (request) => {
     for (const order of orders ?? []) {
       const existingResp = (order.provider_response && typeof order.provider_response === 'object') ? order.provider_response as Record<string, unknown> : {};
       const providerName = String(order.provider_name || existingResp.provider || activeDataProvider(order.network_type, Number(order.volume_mb)));
+      const adminFailedOverride = String(order.admin_status || '').toLowerCase() === 'failed';
       const lastProviderStatus = String(existingResp.lastProviderStatus || existingResp.providerStatus || '').trim().toUpperCase();
       const lastProviderState = String(existingResp.lastProviderState || '').trim().toLowerCase();
       const isStaleSuccessful = order.status === 'successful' && (
@@ -117,7 +118,7 @@ Deno.serve(async (request) => {
       if (live && (live.state === 'successful' || live.state === 'failed' || live.state === 'cancelled')) {
         // A previous false-success must be reopened before the terminal RPC can
         // safely apply the provider's real result and, when necessary, refund.
-        if (order.status === 'successful' && live.state !== 'successful') {
+        if (order.status === 'successful' && live.state !== 'successful' && !adminFailedOverride) {
           await supabase.from('agent_data_orders').update({
             status: 'processing',
             completed_at: null,
@@ -136,24 +137,24 @@ Deno.serve(async (request) => {
             checkedAt: new Date().toISOString(),
           },
         }).eq('id', order.id);
-        const { error: settleError } = await supabase.rpc('settle_agent_data_order', {
-          p_order_id: order.id,
-          p_status: live.state,
-          p_provider_response: { ...existingResp, lastProviderStatus: live.status, checkedAt: new Date().toISOString() },
-        });
-        if (settleError) console.error('Settle failed:', settleError);
-        else {
-          changed += 1;
-          await recordStatusEvent(supabase, {
-            orderType: 'agent_data_orders',
-            orderId: String(order.id),
-            agentId: user.id,
-            provider: providerName,
-            providerStatus: live.status,
-            internalStatus: live.state,
-            payload: live.payload,
+        if (!adminFailedOverride) {
+          const { error: settleError } = await supabase.rpc('settle_agent_data_order', {
+            p_order_id: order.id,
+            p_status: live.state,
+            p_provider_response: { ...existingResp, lastProviderStatus: live.status, checkedAt: new Date().toISOString() },
           });
+          if (settleError) console.error('Settle failed:', settleError);
         }
+        changed += 1;
+        await recordStatusEvent(supabase, {
+          orderType: 'agent_data_orders',
+          orderId: String(order.id),
+          agentId: user.id,
+          provider: providerName,
+          providerStatus: live.status,
+          internalStatus: adminFailedOverride ? 'failed' : live.state,
+          payload: live.payload,
+        });
         continue;
       }
 
