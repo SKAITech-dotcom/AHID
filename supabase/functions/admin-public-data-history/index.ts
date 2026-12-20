@@ -55,7 +55,7 @@ function resolvedProviderStatus(providerStatus: unknown, providerState: unknown,
   for (const candidate of candidates) {
     const value = text(candidate);
     const normalized = value.toLowerCase().replace(/[-\s]+/g, '_');
-    if (value && !['unknown', 'n/a', 'na', 'null', 'undefined'].includes(normalized)
+    if (value && !['unknown', 'n/a', 'na', 'null', 'undefined', 'not_available'].includes(normalized)
       && (hasLiveAnswer || !['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(normalized))) return value;
   }
   return 'PROVIDER STATUS UNAVAILABLE';

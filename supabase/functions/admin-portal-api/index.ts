@@ -60,7 +60,7 @@ function isTerminalFailure(status: unknown): boolean {
   return ['failed', 'cancelled', 'canceled'].includes(String(status || '').trim().toLowerCase());
 }
 
-const UNKNOWN_PROVIDER_STATUS = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available']);
+const UNKNOWN_PROVIDER_STATUS = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available', 'not_available']);
 
 function statusLabelFromState(value: unknown): string {
   const state = String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_');

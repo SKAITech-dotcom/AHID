@@ -75,7 +75,7 @@ const money = (val) => `GHS ${Number(val || 0).toFixed(2)}`;
 const escapeHtml = (str) =>
   String(str ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
-const UNKNOWN_STATUS_VALUES = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available']);
+const UNKNOWN_STATUS_VALUES = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available', 'not_available']);
 
 function statusLabelFromState(value) {
   const state = String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
