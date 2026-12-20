@@ -233,3 +233,10 @@ _Keep bullets factual and small; link issues or PRs when useful._
 
 - **Agent Wallet and Transactions navy redesign (2026-11-28).** Replaced the wallet page’s light surfaces with #0B111E/#141C2B/#1E293B styling and scoped legacy inline-color overrides. Transaction rows now use red/green/yellow accent borders, badges, amount colors, and correct +/- GHS signs based on status, debit/reward type, and signed metadata. Wallet transfer, withdrawal, referral transfer, payout loading, type filtering, and reference search logic remain unchanged.
 - **Agent order reports and editable repeats (2026-12-01):** Added `order_reports` migration and the authenticated `report-agent-order` Edge Function with ownership validation and duplicate-open-report protection. Agent order details now allow editing repeat phone/network/size or amount and reporting the selected order. Added the admin Reported Orders sidebar/module with status and note updates. Referral transfer UI now parses non-2xx response bodies. Deployment of the new migration/function remains required for the live site.
+## 2026-12-20 — Admin status, payment amount, and wallet totals repair
+
+- Updated `admin.js`/`admin.html` so provider badges fall back through `provider_state`, persisted provider response, and internal order state; blank statuses render as processing/awaiting payment rather than `UNKNOWN`.
+- Store and public order amounts now use `payment_gross_amount` (or historical Paystack gross, then sale plus fee) so the admin portal shows the actual gateway charge.
+- Updated `admin-public-data-history`, `admin-portal-api`, and `manage-store-admin` with the same status/amount rules.
+- Added migration `20261220000000_admin_order_status_and_totals.sql` to repair blank statuses, ensure columns exist, and return paid store-order, public-order, combined order, and overall deposit totals from the wallet RPC.
+- `node --check` and `git diff --check` passed. Local SQL lint could not connect because Docker Supabase is not running; linked migration inspection requires a Supabase access token.

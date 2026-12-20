@@ -225,8 +225,18 @@ export async function fetchDataOrderStatus(
 
   for (const candidate of [...new Set(candidates)]) {
     const result = await checkOrderStatus(provider, candidate);
-    if (!result.error && result.status !== 'UNKNOWN') {
-      return { state: result.state, status: result.status, payload: result.payload, providerOrderId: candidate };
+    if (!result.error) {
+      const rawStatus = String(result.status || '').trim();
+      const status = rawStatus && rawStatus.toUpperCase() !== 'UNKNOWN'
+        ? rawStatus
+        : result.state === 'successful'
+          ? 'DELIVERED'
+          : result.state === 'failed'
+            ? 'FAILED'
+            : result.state === 'cancelled'
+              ? 'CANCELLED'
+              : 'PROCESSING';
+      return { state: result.state, status, payload: result.payload, providerOrderId: candidate };
     }
   }
   return null;

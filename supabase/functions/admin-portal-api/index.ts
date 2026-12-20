@@ -53,6 +53,53 @@ function isTerminalFailure(status: unknown): boolean {
   return ['failed', 'cancelled', 'canceled'].includes(String(status || '').trim().toLowerCase());
 }
 
+const UNKNOWN_PROVIDER_STATUS = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available']);
+
+function statusLabelFromState(value: unknown): string {
+  const state = String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (['successful', 'success', 'completed', 'delivered', 'approved'].includes(state)) return 'DELIVERED';
+  if (['failed', 'failure', 'rejected', 'error'].includes(state)) return 'FAILED';
+  if (['cancelled', 'canceled'].includes(state)) return 'CANCELLED';
+  if (state === 'pending_payment') return 'AWAITING PAYMENT';
+  if (['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(state)) return 'PROCESSING';
+  return '';
+}
+
+function resolvedProviderStatus(
+  providerStatus: unknown,
+  providerState: unknown,
+  providerResponse: unknown,
+  internalStatus: unknown,
+): string {
+  const response = providerResponse && typeof providerResponse === 'object'
+    ? providerResponse as Record<string, unknown>
+    : {};
+  const candidates = [
+    providerStatus,
+    response.lastProviderStatus,
+    response.providerStatus,
+    response.status,
+    providerState,
+    response.lastProviderState,
+  ];
+  for (const candidate of candidates) {
+    const text = String(candidate ?? '').trim();
+    if (!UNKNOWN_PROVIDER_STATUS.has(text.toLowerCase())) return text;
+  }
+  return statusLabelFromState(internalStatus) || 'PROCESSING';
+}
+
+function actualPaymentAmount(order: Record<string, unknown>): number {
+  const gross = Number(order.payment_gross_amount);
+  if (Number.isFinite(gross) && gross > 0) return gross;
+  const paystackGross = Number(order.paystack_gross_amount);
+  if (Number.isFinite(paystackGross) && paystackGross > 0) return paystackGross;
+  const sale = Number(order.sale_amount);
+  const fee = Number(order.payment_fee_amount ?? order.payment_fee ?? 0);
+  if (Number.isFinite(sale) && sale > 0) return sale + (Number.isFinite(fee) ? fee : 0);
+  return Number(order.amount || 0);
+}
+
 async function requireProviderCancellation(
   admin: Admin,
   provider: string,
@@ -517,7 +564,7 @@ Deno.serve(async (request) => {
             .range(from, to)),
           fetchAllRows((from, to) => admin
             .from('public_data_orders')
-            .select('id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, provider_response, customer_phone, customer_name, network_type, volume_mb, sale_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
+            .select('id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, provider_response, customer_phone, customer_name, network_type, volume_mb, sale_amount, payment_fee_amount, payment_gross_amount, paystack_fee_amount, paystack_gross_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
             .order('created_at', { ascending: false })
             .range(from, to)),
           fetchAllRows((from, to) => admin
@@ -527,7 +574,7 @@ Deno.serve(async (request) => {
             .range(from, to)),
           fetchAllRows((from, to) => admin
             .from('store_orders')
-            .select('id, agent_id, reference, short_code, product_type, product_label, network, recipient, platform_price, agent_earning, commission_credited, fulfilment_status, payment_status, provider, provider_reference, provider_status, provider_state, provider_response, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
+            .select('id, agent_id, reference, short_code, product_type, product_label, network, recipient, platform_price, sale_amount, payment_fee, payment_fee_amount, payment_gross_amount, agent_earning, commission_credited, fulfilment_status, payment_status, provider, provider_reference, provider_status, provider_state, provider_response, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, created_at')
             .eq('product_type', 'data_bundle')
             .order('created_at', { ascending: false })
             .range(from, to)),
@@ -546,13 +593,13 @@ Deno.serve(async (request) => {
           phone: o.phone,
           network: o.network_type,
           amount: Number(o.amount || 0),
-          systemStatus: o.status,
+          systemStatus: o.status || 'processing',
           manualStatus: o.admin_status || null,
           manualStatusNote: o.admin_status_note || null,
           manualStatusUpdatedAt: o.admin_status_updated_at || null,
-          status: o.admin_status || o.status,
+          status: o.admin_status || o.status || 'processing',
           provider: o.provider_name || 'Swift',
-          providerStatus: o.provider_status || o.provider_response?.lastProviderStatus || o.provider_response?.providerStatus || 'UNKNOWN',
+          providerStatus: resolvedProviderStatus(o.provider_status, o.provider_state, o.provider_response, o.status || 'processing'),
           providerReference: o.provider_order_id || o.provider_reference || '',
           failureReason: '',
           createdAt: o.created_at,
@@ -567,14 +614,14 @@ Deno.serve(async (request) => {
           shortCode: o.short_code || '',
           phone: o.customer_phone,
           network: o.network_type,
-          amount: Number(o.sale_amount || 0),
-          systemStatus: o.status,
+          amount: actualPaymentAmount(o),
+          systemStatus: o.status || 'pending_payment',
           manualStatus: o.admin_status || null,
           manualStatusNote: o.admin_status_note || null,
           manualStatusUpdatedAt: o.admin_status_updated_at || null,
-          status: o.admin_status || o.status,
+          status: o.admin_status || o.status || 'pending_payment',
           provider: o.provider_name || 'Swift',
-          providerStatus: o.provider_status || o.provider_response?.lastProviderStatus || o.provider_response?.providerStatus || 'UNKNOWN',
+          providerStatus: resolvedProviderStatus(o.provider_status, o.provider_state, o.provider_response, o.status || 'pending_payment'),
           providerReference: o.provider_reference || '',
           failureReason: '',
           createdAt: o.created_at,
@@ -611,7 +658,7 @@ Deno.serve(async (request) => {
           shortCode: o.short_code || '',
           phone: o.recipient,
           network: o.network,
-          amount: Number(o.platform_price || 0),
+          amount: actualPaymentAmount(o),
           agentId: o.agent_id || null,
           agentEarning: Number(o.agent_earning || 0),
           commissionCredited: o.commission_credited === true,
@@ -621,7 +668,7 @@ Deno.serve(async (request) => {
           manualStatusUpdatedAt: o.admin_status_updated_at || null,
           status: o.admin_status || o.fulfilment_status || (o.payment_status === 'paid' ? 'processing' : o.payment_status),
           provider: o.provider || 'Swift',
-          providerStatus: o.provider_status || o.provider_response?.lastProviderStatus || o.provider_response?.providerStatus || 'UNKNOWN',
+          providerStatus: resolvedProviderStatus(o.provider_status, o.provider_state, o.provider_response, o.fulfilment_status || o.payment_status),
           providerReference: o.provider_reference || '',
           failureReason: '',
           createdAt: o.created_at,
@@ -716,6 +763,8 @@ Deno.serve(async (request) => {
       // 6. USER & AGENT WALLETS MODULE
       if (section === 'wallets') {
         const query = (String(body.q || url.searchParams.get('q') || '')).trim().toLowerCase();
+        const { data: lifetimeTotals, error: lifetimeTotalsError } = await admin.rpc('get_admin_wallet_lifetime_totals');
+        if (lifetimeTotalsError) throw lifetimeTotalsError;
 
         const [walletsRes, agentsRes, profilesRes] = await Promise.all([
           admin.from('wallets').select('id, balance, sales, deposits, commission_balance, total_commission_earned, updated_at'),
@@ -757,7 +806,7 @@ Deno.serve(async (request) => {
           );
         }
 
-        return json({ success: true, wallets: list });
+        return json({ success: true, wallets: list, totals: lifetimeTotals || {} });
       }
 
       // 7. WALLET HISTORY FOR SPECIFIC USER

@@ -11,6 +11,14 @@ import { adminClient, corsPreflight, json, requireAdmin } from '../_shared/supab
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+function actualPaymentAmount(row: Record<string, unknown>): number {
+  const gross = Number(row.payment_gross_amount);
+  if (Number.isFinite(gross) && gross > 0) return gross;
+  const sale = Number(row.sale_amount);
+  const fee = Number(row.payment_fee_amount ?? row.payment_fee ?? 0);
+  return Number.isFinite(sale) ? sale + (Number.isFinite(fee) ? fee : 0) : 0;
+}
+
 const DECISIONS = ['approved', 'rejected', 'processing', 'paid', 'failed'];
 
 function text(value: unknown, maxLength: number): string {
@@ -29,7 +37,7 @@ Deno.serve(async (request) => {
           .select('id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, agent_code)')
           .order('created_at', { ascending: false }),
         admin.from('store_orders')
-          .select('store_id, sale_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, commission_credited'),
+          .select('store_id, sale_amount, payment_fee, payment_fee_amount, payment_gross_amount, agent_earning, platform_revenue, payment_status, fulfilment_status, commission_credited'),
         admin.from('agent_payouts')
           .select('id, agent_id, amount, status, method, reference, admin_note, account_snapshot, requested_at, paid_at, commission_debited, disbursement_reference, agents(full_name, agent_code)')
           .order('requested_at', { ascending: false })
@@ -46,7 +54,7 @@ Deno.serve(async (request) => {
         entry.orders += 1;
         if (row.fulfilment_status === 'successful') entry.delivered += 1;
         if (row.payment_status === 'paid') {
-          entry.sales += Number(row.sale_amount || 0);
+          entry.sales += actualPaymentAmount(row as Record<string, unknown>);
           if (row.commission_credited === true) entry.earnings += Number(row.agent_earning || 0);
           if (row.fulfilment_status === 'successful') entry.revenue += Number(row.platform_revenue || 0);
         }

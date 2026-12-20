@@ -31,6 +31,29 @@ function internalStatus(row: OrderRow): string {
   return text(row.status) || 'pending_payment';
 }
 
+function actualPaymentAmount(row: OrderRow): number {
+  const gross = Number(row.payment_gross_amount);
+  if (Number.isFinite(gross) && gross > 0) return gross;
+  const paystackGross = Number(row.paystack_gross_amount);
+  if (Number.isFinite(paystackGross) && paystackGross > 0) return paystackGross;
+  const sale = Number(row.sale_amount);
+  const fee = Number(row.payment_fee_amount ?? row.paystack_fee_amount ?? 0);
+  return Number.isFinite(sale) ? sale + (Number.isFinite(fee) ? fee : 0) : 0;
+}
+
+function resolvedProviderStatus(providerStatus: unknown, providerState: unknown, fallback: unknown): string {
+  const candidates = [providerStatus, providerState];
+  for (const candidate of candidates) {
+    const value = text(candidate);
+    if (value && !['unknown', 'n/a', 'na', 'null', 'undefined'].includes(value.toLowerCase())) return value;
+  }
+  const state = text(fallback).toLowerCase();
+  if (['successful', 'success', 'completed', 'delivered', 'approved'].includes(state)) return 'DELIVERED';
+  if (['failed', 'failure', 'rejected', 'error'].includes(state)) return 'FAILED';
+  if (state === 'pending_payment') return 'AWAITING PAYMENT';
+  return 'PROCESSING';
+}
+
 function isOpen(status: string): boolean {
   return ['pending', 'processing'].includes(status.toLowerCase());
 }
@@ -57,7 +80,7 @@ Deno.serve(async (request) => {
     const { admin } = await requireAdmin(request);
     const { data: rows, error } = await admin
       .from('public_data_orders')
-      .select('id, short_code, customer_phone, network_type, volume_mb, sale_amount, payment_provider, status, admin_status, admin_status_note, provider_name, provider_reference, provider_response, created_at, completed_at')
+      .select('id, short_code, customer_phone, network_type, volume_mb, sale_amount, payment_fee_amount, payment_gross_amount, paystack_fee_amount, paystack_gross_amount, payment_provider, status, admin_status, admin_status_note, provider_name, provider_reference, provider_response, created_at, completed_at')
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) throw error;
@@ -75,7 +98,7 @@ Deno.serve(async (request) => {
       const reference = providerReference(row, stored);
       let status = internalStatus(row);
       const manualStatus = text(row.admin_status).toLowerCase();
-      let providerStatus = text(stored.lastProviderStatus || stored.providerStatus) || status;
+      let providerStatus = resolvedProviderStatus(stored.lastProviderStatus || stored.providerStatus, stored.lastProviderState, status);
       let providerState = text(stored.lastProviderState);
       let checkedAt = text(stored.lastStatusCheckedAt) || null;
 
@@ -143,7 +166,7 @@ Deno.serve(async (request) => {
         recipientPhone: text(row.customer_phone),
         network: text(row.network_type),
         volumeMb: Number(row.volume_mb || 0),
-        amount: Number(row.sale_amount || 0),
+        amount: actualPaymentAmount(row),
         paymentProvider: text(row.payment_provider),
         status: manualStatus || status,
         systemStatus: status,

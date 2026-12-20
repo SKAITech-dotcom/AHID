@@ -2029,7 +2029,7 @@
                   <th>Product</th>
                   <th>Customer</th>
                   <th>Payment Number</th>
-                  <th>Sale Amount</th>
+                  <th>Amount Paid</th>
                   <th>Agent Earning</th>
                   <th>Platform Rev.</th>
                   <th>Payment</th>
@@ -2071,14 +2071,29 @@
               <div class="metric-sub">Combined current commission balance</div>
             </div>
             <div class="metric-card">
-              <div class="metric-header"><div class="metric-title">Total Agent Deposits</div><div class="metric-icon" style="background: rgba(245, 158, 11, 0.16); color: #fbbf24;"><i class="fa-solid fa-arrow-down"></i></div></div>
+              <div class="metric-header"><div class="metric-title">Overall Total Deposits</div><div class="metric-icon" style="background: rgba(245, 158, 11, 0.16); color: #fbbf24;"><i class="fa-solid fa-arrow-down"></i></div></div>
               <div class="metric-value" id="walletsTotalDeposits">GHS 0.00</div>
-              <div class="metric-sub">All-time paid wallet deposits</div>
+              <div class="metric-sub">All-time paid deposits across wallets</div>
             </div>
             <div class="metric-card">
-              <div class="metric-header"><div class="metric-title">Total Agent Sales</div><div class="metric-icon" style="background: rgba(168, 85, 247, 0.16); color: #c084fc;"><i class="fa-solid fa-chart-line"></i></div></div>
+              <div class="metric-header"><div class="metric-title">Agent Wallet Sales</div><div class="metric-icon" style="background: rgba(168, 85, 247, 0.16); color: #c084fc;"><i class="fa-solid fa-chart-line"></i></div></div>
               <div class="metric-value" id="walletsTotalSales">GHS 0.00</div>
-              <div class="metric-sub">All-time recorded agent sales</div>
+              <div class="metric-sub">All-time wallet-funded agent orders</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header"><div class="metric-title">Store + Public Orders</div><div class="metric-icon" style="background: rgba(14, 165, 233, 0.16); color: #38bdf8;"><i class="fa-solid fa-cart-shopping"></i></div></div>
+              <div class="metric-value" id="walletsTotalOrderAmount">GHS 0.00</div>
+              <div class="metric-sub">Paid amount from both customer order channels</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header"><div class="metric-title">Store Orders Paid</div><div class="metric-icon" style="background: rgba(20, 184, 166, 0.16); color: #2dd4bf;"><i class="fa-solid fa-store"></i></div></div>
+              <div class="metric-value" id="walletsTotalStoreOrders">GHS 0.00</div>
+              <div class="metric-sub">Actual payment amount from agent stores</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-header"><div class="metric-title">Public Orders Paid</div><div class="metric-icon" style="background: rgba(99, 102, 241, 0.16); color: #818cf8;"><i class="fa-solid fa-users"></i></div></div>
+              <div class="metric-value" id="walletsTotalPublicOrders">GHS 0.00</div>
+              <div class="metric-sub">Actual payment amount from public buyers</div>
             </div>
           </div>
 

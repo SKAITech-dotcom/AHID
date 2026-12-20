@@ -75,9 +75,51 @@ const money = (val) => `GHS ${Number(val || 0).toFixed(2)}`;
 const escapeHtml = (str) =>
   String(str ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
-function safeProviderStatus(value, fallback = 'UNKNOWN') {
+const UNKNOWN_STATUS_VALUES = new Set(['', 'unknown', 'n/a', 'na', 'null', 'undefined', 'not available']);
+
+function statusLabelFromState(value) {
+  const state = String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (['successful', 'success', 'completed', 'delivered', 'approved'].includes(state)) return 'DELIVERED';
+  if (['failed', 'failure', 'rejected', 'error'].includes(state)) return 'FAILED';
+  if (['cancelled', 'canceled'].includes(state)) return 'CANCELLED';
+  if (state === 'pending_payment') return 'AWAITING PAYMENT';
+  if (['pending', 'processing', 'queued', 'submitted', 'accepted', 'initiated'].includes(state)) return 'PROCESSING';
+  return '';
+}
+
+function resolveProviderStatus(providerStatus, providerState, providerResponse, internalStatus) {
+  const response = providerResponse && typeof providerResponse === 'object' ? providerResponse : {};
+  const candidates = [
+    providerStatus,
+    response.lastProviderStatus,
+    response.providerStatus,
+    response.status,
+    providerState,
+    response.lastProviderState,
+  ];
+  for (const candidate of candidates) {
+    const text = candidate === null || candidate === undefined ? '' : String(candidate).trim();
+    if (!UNKNOWN_STATUS_VALUES.has(text.toLowerCase())) return text;
+  }
+  return statusLabelFromState(internalStatus) || 'PROCESSING';
+}
+
+function safeProviderStatus(value, fallback = 'PROCESSING') {
   const text = value === null || value === undefined ? '' : String(value).trim();
-  return text || fallback;
+  return UNKNOWN_STATUS_VALUES.has(text.toLowerCase()) ? fallback : text;
+}
+
+function actualPaymentAmount(order) {
+  const gross = Number(order?.payment_gross_amount);
+  if (Number.isFinite(gross) && gross > 0) return gross;
+
+  const paystackGross = Number(order?.paystack_gross_amount);
+  if (Number.isFinite(paystackGross) && paystackGross > 0) return paystackGross;
+
+  const sale = Number(order?.sale_amount);
+  const fee = Number(order?.payment_fee_amount ?? order?.payment_fee ?? 0);
+  if (Number.isFinite(sale) && sale > 0) return sale + (Number.isFinite(fee) ? fee : 0);
+  return Number(order?.amount || 0);
 }
 
 function fiveCharacterAdminOrderCode(value) {
@@ -694,9 +736,9 @@ async function loadDataModuleData(options = {}) {
   try {
     const [agentOrders, publicOrders, legacyOrders, storeOrders, catalogRes, agentsRes] = await Promise.all([
       fetchAllRows((from, to) => supabase.from('agent_data_orders').select('id, agent_id, provider_reference, short_code, provider_name, provider_order_id, provider_status, provider_state, phone, network_type, volume_mb, amount, status, admin_status, admin_status_note, admin_status_updated_at, failure_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('public_data_orders').select('id, agent_id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, customer_phone, customer_name, network_type, volume_mb, sale_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('public_data_orders').select('id, agent_id, payment_reference, short_code, provider_name, provider_reference, provider_status, provider_state, customer_phone, customer_name, network_type, volume_mb, sale_amount, payment_fee_amount, payment_gross_amount, paystack_fee_amount, paystack_gross_amount, status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, provider_response, created_at').order('created_at', { ascending: false }).range(from, to)),
       fetchAllRows((from, to) => supabase.from('orders').select('id, agent_id, reference, short_code, network, bundle_size, recipient_phone, amount, status, admin_status, admin_status_note, admin_status_updated_at, created_at').order('created_at', { ascending: false }).range(from, to)),
-      fetchAllRows((from, to) => supabase.from('store_orders').select('id, agent_id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, agent_earning, commission_credited, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
+      fetchAllRows((from, to) => supabase.from('store_orders').select('id, agent_id, reference, short_code, provider, provider_reference, provider_status, provider_state, provider_response, recipient, customer_phone, network, product_label, platform_price, sale_amount, payment_fee, payment_fee_amount, payment_gross_amount, agent_earning, commission_credited, payment_status, fulfilment_status, admin_status, admin_status_note, admin_status_updated_at, manual_review_required, manual_review_reason, failure_reason, created_at').order('created_at', { ascending: false }).range(from, to)),
       supabase.from('bundle_catalog').select('bundle_id, network, title, volume_mb, price, provider_cost, active, inactive_reason, updated_at').order('network').order('volume_mb'),
       fetchAllRows((from, to) => supabase.from('agents').select('id, full_name, agent_code, phone').order('created_at', { ascending: false }).range(from, to)),
     ]);
@@ -710,8 +752,9 @@ async function loadDataModuleData(options = {}) {
     const agentOrderRows = (agentOrders || []).map((o) => {
       const resp = (o.provider_response && typeof o.provider_response === 'object') ? o.provider_response : {};
       const provider = String(o.provider_name || ((o.network_type === 'mtn' && o.volume_mb === 1024) || (o.network_type === 'telecel' && o.volume_mb === 5120) ? 'GrandTech' : 'Swift'));
-      const providerStatus = safeProviderStatus(o.provider_status || resp.lastProviderStatus || resp.status, 'UNKNOWN');
       const isCancelled = o.status === 'cancelled' || resp.cancelled === true;
+      const systemStatus = isCancelled ? 'cancelled' : (o.status || 'processing');
+      const providerStatus = resolveProviderStatus(o.provider_status, o.provider_state, resp, systemStatus);
       const orderId = fiveCharacterAdminOrderCode(o.short_code || o.provider_reference || o.id);
       return {
         id: o.id,
@@ -724,11 +767,11 @@ async function loadDataModuleData(options = {}) {
         phone: o.phone,
         network: o.network_type,
         amount: Number(o.amount || 0),
-        systemStatus: isCancelled ? 'cancelled' : o.status,
+        systemStatus,
         manualStatus: o.admin_status || '',
         manualStatusNote: o.admin_status_note || '',
         manualStatusUpdatedAt: o.admin_status_updated_at || '',
-        status: o.admin_status || (isCancelled ? 'cancelled' : o.status),
+        status: o.admin_status || systemStatus,
         provider,
         providerStatus,
         providerReference: o.provider_order_id || o.provider_reference || '',
@@ -743,8 +786,9 @@ async function loadDataModuleData(options = {}) {
     const publicOrderRows = (publicOrders || []).map((o) => {
       const resp = (o.provider_response && typeof o.provider_response === 'object') ? o.provider_response : {};
       const provider = String(o.provider_name || resp.provider || 'Swift');
-      const providerStatus = safeProviderStatus(o.provider_status || resp.lastProviderStatus || resp.status, 'UNKNOWN');
       const isCancelled = o.status === 'cancelled' || resp.cancelled === true;
+      const systemStatus = isCancelled ? 'cancelled' : (o.status || 'pending_payment');
+      const providerStatus = resolveProviderStatus(o.provider_status, o.provider_state, resp, systemStatus);
       const orderId = fiveCharacterAdminOrderCode(o.short_code || o.payment_reference || o.id);
       return {
         id: o.id,
@@ -756,12 +800,12 @@ async function loadDataModuleData(options = {}) {
         shortCode: o.short_code || '',
         phone: o.customer_phone,
         network: o.network_type,
-        amount: Number(o.sale_amount || 0),
-        systemStatus: isCancelled ? 'cancelled' : o.status,
+        amount: actualPaymentAmount(o),
+        systemStatus,
         manualStatus: o.admin_status || '',
         manualStatusNote: o.admin_status_note || '',
         manualStatusUpdatedAt: o.admin_status_updated_at || '',
-        status: o.admin_status || (isCancelled ? 'cancelled' : o.status),
+        status: o.admin_status || systemStatus,
         provider,
         providerStatus,
         providerReference: o.provider_reference || '',
@@ -790,7 +834,7 @@ async function loadDataModuleData(options = {}) {
       manualStatusUpdatedAt: o.admin_status_updated_at || '',
       status: o.admin_status || o.status || 'processing',
       provider: 'Wallet order',
-      providerStatus: safeProviderStatus(o.status, 'UNKNOWN'),
+      providerStatus: resolveProviderStatus(o.status, o.status, {}, o.status),
       providerReference: '',
       isCancelled: false,
       failureReason: '',
@@ -812,7 +856,7 @@ async function loadDataModuleData(options = {}) {
         shortCode: o.short_code || '',
         phone: o.recipient || o.customer_phone,
         network: o.network,
-        amount: Number(o.platform_price || o.sale_amount || 0),
+        amount: actualPaymentAmount(o),
         agentEarning: Number(o.agent_earning || 0),
         commissionCredited: o.commission_credited === true,
         systemStatus,
@@ -821,7 +865,7 @@ async function loadDataModuleData(options = {}) {
         manualStatusUpdatedAt: o.admin_status_updated_at || '',
         status: o.admin_status || systemStatus,
         provider: o.provider || 'Swift',
-      providerStatus: safeProviderStatus(o.provider_status || resp.lastProviderStatus || resp.providerStatus, 'UNKNOWN'),
+        providerStatus: resolveProviderStatus(o.provider_status, o.provider_state, resp, systemStatus),
         providerReference: o.provider_reference || '',
         isCancelled: systemStatus === 'cancelled',
         failureReason: o.failure_reason || '',
@@ -880,7 +924,7 @@ function renderDataOrders(orders) {
     const isSuccess = ['success', 'successful', 'completed', 'delivered'].includes(rawStatus);
     const isFailed = rawStatus === 'failed';
     const isPending = !isSuccess && !isFailed && !isCancelled;
-    const providerStatus = safeProviderStatus(o?.providerStatus, 'UNKNOWN');
+    const providerStatus = resolveProviderStatus(o?.providerStatus, o?.providerState, o?.providerResponse, o?.systemStatus || o?.status);
     const providerRaw = providerStatus.toLowerCase();
     const providerIsCancelled = ['cancelled', 'canceled'].includes(providerRaw);
     const providerIsSuccess = ['success', 'successful', 'completed', 'delivered', 'approved'].includes(providerRaw);
@@ -1368,7 +1412,7 @@ function renderNonAgentHistory() {
   tbody.innerHTML = rows.map((row) => {
     const status = String(row.status || 'pending_payment').toLowerCase();
     const systemStatus = String(row.systemStatus || status).toLowerCase();
-    const providerStatus = safeProviderStatus(row.providerStatus || row.providerState || status);
+    const providerStatus = resolveProviderStatus(row.providerStatus, row.providerState, {}, status);
     const statusClass = ['successful', 'completed', 'delivered'].includes(status) ? 'badge-success'
       : ['failed', 'cancelled'].includes(status) ? 'badge-failed' : 'badge-pending';
     const providerClass = ['successful', 'completed', 'delivered', 'approved', 'success'].includes(String(row.providerState || providerStatus).toLowerCase())
@@ -1884,7 +1928,7 @@ async function loadStoresData() {
   try {
     const [storesRes, ordersRes] = await Promise.all([
       supabase.from('agent_stores').select('id, agent_id, slug, display_name, is_active, suspended_reason, created_at, agents(full_name, phone, agent_code)').order('created_at', { ascending: false }),
-      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, agent_earning, platform_revenue, commission_credited, payment_status, fulfilment_status, provider_status, provider_state, admin_status, admin_status_note, last_status_checked_at, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
+      supabase.from('store_orders').select('id, store_id, agent_id, reference, short_code, product_type, product_label, sale_amount, payment_fee, payment_fee_amount, payment_gross_amount, agent_earning, platform_revenue, commission_credited, payment_status, fulfilment_status, provider_status, provider_state, provider_response, admin_status, admin_status_note, last_status_checked_at, customer_name, customer_phone, created_at').order('created_at', { ascending: false })
     ]);
 
     const stores = storesRes.data || [];
@@ -1897,7 +1941,8 @@ async function loadStoresData() {
     }));
     renderStoresList(stores);
     renderStoreOrders((ordersRes.data || []).map((order) => ({
-      ...order,
+       ...order,
+       paymentAmount: actualPaymentAmount(order),
       agentOwner: ownersByStore.get(String(order.store_id)) || { name: 'Agent', code: '' },
     })));
   } catch (err) {
@@ -1978,12 +2023,12 @@ function renderStoreOrders(orders) {
       <td>${escapeHtml(o.product_label || o.product_type)}</td>
       <td>${escapeHtml(o.customer_name || 'Customer')}</td>
       <td>${escapeHtml(o.customer_phone || 'Not recorded')}</td>
-      <td><strong>${money(o.sale_amount)}</strong></td>
+      <td><strong>${money(o.paymentAmount ?? actualPaymentAmount(o))}</strong></td>
       <td style="color: #34d399;">${money(o.agent_earning)}</td>
       <td style="color: #60a5fa;">${money(o.platform_revenue)}</td>
       <td><span class="badge ${o.payment_status === 'paid' ? 'badge-success' : 'badge-pending'}">${o.payment_status === 'paid' ? 'APPROVED' : 'UNAPPROVED'}</span></td>
       <td><span class="badge ${['successful', 'completed', 'delivered'].includes(String(o.admin_status || o.fulfilment_status).toLowerCase()) ? 'badge-success' : 'badge-pending'}">${escapeHtml(o.admin_status || o.fulfilment_status)}</span>${o.admin_status ? '<br><small style="color:var(--text-muted);">Admin override</small>' : ''}</td>
-      <td><span class="badge ${o.provider_state === 'successful' ? 'badge-success' : 'badge-pending'}">${escapeHtml(String(o.provider_state || o.provider_status || 'UNKNOWN').toUpperCase())}</span><br><span class="badge ${o.commission_credited ? 'badge-success' : 'badge-pending'}"><i class="fa-solid fa-coins"></i> ${o.commission_credited ? 'Agent credited' : 'Commission pending'}</span></td>
+      <td><span class="badge ${['successful', 'completed', 'delivered'].includes(String(o.provider_state || '').toLowerCase()) ? 'badge-success' : 'badge-pending'}">${escapeHtml(resolveProviderStatus(o.provider_status, o.provider_state, o.provider_response, o.fulfilment_status))}</span><br><span class="badge ${o.commission_credited ? 'badge-success' : 'badge-pending'}"><i class="fa-solid fa-coins"></i> ${o.commission_credited ? 'Agent credited' : 'Commission pending'}</span></td>
       <td style="color: var(--text-dim); font-size: 0.74rem;">${new Date(o.created_at).toLocaleString()}</td>
     </tr>
   `).join('');
@@ -2035,6 +2080,9 @@ async function loadWalletsData() {
       walletsTotalCommission: Number(lifetimeTotals?.commissionBalance || 0),
       walletsTotalDeposits: Number(lifetimeTotals?.deposits || 0),
       walletsTotalSales: Number(lifetimeTotals?.sales || 0),
+      walletsTotalOrderAmount: Number(lifetimeTotals?.orderAmount || 0),
+      walletsTotalStoreOrders: Number(lifetimeTotals?.storeOrderAmount || 0),
+      walletsTotalPublicOrders: Number(lifetimeTotals?.publicOrderAmount || 0),
     };
     Object.entries(summaryFields).forEach(([id, value]) => {
       const element = document.getElementById(id);
