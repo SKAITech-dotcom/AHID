@@ -253,3 +253,9 @@ _Keep bullets factual and small; link issues or PRs when useful._
 - Fixed `findGrandTechOrderById` so a response wrapper cannot hide the nested order's actual package status; terminal package failures/successes now produce `FAILED`/`DELIVERED` and use the existing settlement/refund path.
 - Admin live reconciliation now checks every active order in batches instead of only the first 15. Deployed the shared parser to admin, agent sync, guest tracking, and public order functions.
 - Live inspection found one stuck processing row (`4DZSK`) with a saved nested `FAILED` provider payload and GHS 4.30 amount; it will be reconciled by the deployed admin refresh. Direct Management SQL cannot invoke the server-only refund RPC because it runs as the login role.
+
+## 2026-12-20 — Failed provider/refund mismatch repair
+
+- Live trace for the reported order `4DZSK` found provider `FAILED`, internal `processing`, a settled GHS 4.30 debit, and no refund audit. The protected settlement RPC was invoked privately; the order is now `failed`, the debit is `refunded`, and the refund audit records GHS 4.30.
+- A second live mismatch (`6RDF2`, GHS 8.90) was repaired. A database check now returns zero provider-failed/cancelled agent orders with a debit but no refund audit.
+- `admin-portal-api` and `sync-agent-data-order` now reconcile persisted terminal provider failures before querying again, preventing a failed status update from leaving the wallet debited.

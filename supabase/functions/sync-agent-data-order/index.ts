@@ -57,7 +57,7 @@ Deno.serve(async (request) => {
 
     let query = supabase
       .from('agent_data_orders')
-      .select('id, provider_reference, provider_name, provider_order_id, network_type, phone, volume_mb, amount, status, admin_status, created_at, provider_response')
+      .select('id, provider_reference, provider_name, provider_order_id, provider_status, provider_state, network_type, phone, volume_mb, amount, status, admin_status, created_at, provider_response')
       .eq('agent_id', user.id)
       // Include successful rows whose last provider answer was still pending.
       // Older code could mark an accepted order successful before delivery;
@@ -77,8 +77,8 @@ Deno.serve(async (request) => {
       const existingResp = (order.provider_response && typeof order.provider_response === 'object') ? order.provider_response as Record<string, unknown> : {};
       const providerName = String(order.provider_name || existingResp.provider || activeDataProvider(order.network_type, Number(order.volume_mb)));
       const adminFailedOverride = String(order.admin_status || '').toLowerCase() === 'failed';
-      const lastProviderStatus = String(existingResp.lastProviderStatus || existingResp.providerStatus || '').trim().toUpperCase();
-      const lastProviderState = String(existingResp.lastProviderState || '').trim().toLowerCase();
+      const lastProviderStatus = String(order.provider_status || existingResp.lastProviderStatus || existingResp.providerStatus || '').trim().toUpperCase();
+      const lastProviderState = String(order.provider_state || existingResp.lastProviderState || '').trim().toLowerCase();
       const isStaleSuccessful = order.status === 'successful' && (
         ['PENDING', 'PROCESSING', 'QUEUED', 'SUBMITTED', 'RECEIVED', 'ACCEPTED', 'INITIATED'].includes(lastProviderStatus) ||
         lastProviderState === 'processing' ||
@@ -107,6 +107,31 @@ Deno.serve(async (request) => {
         }
       }
       const ref = String(order.provider_reference || '');
+
+      // Repair a durable provider-failed/agent-debited mismatch before making
+      // another lookup. Provider terminal failures are never safe to leave in
+      // an open order just because a previous settlement call was interrupted.
+      if (!adminFailedOverride && ['failed', 'cancelled'].includes(lastProviderState)
+        && ['pending', 'processing', 'successful'].includes(String(order.status || '').toLowerCase())) {
+        if (String(order.status || '').toLowerCase() === 'successful') {
+          await supabase.from('agent_data_orders').update({
+            status: 'processing',
+            completed_at: null,
+          }).eq('id', order.id).eq('status', 'successful');
+        }
+        const { error: repairError } = await supabase.rpc('settle_agent_data_order', {
+          p_order_id: order.id,
+          p_status: lastProviderState,
+          p_provider_response: {
+            ...existingResp,
+            lastProviderStatus: lastProviderStatus || (lastProviderState === 'failed' ? 'FAILED' : 'CANCELLED'),
+            lastProviderState,
+          },
+        });
+        if (repairError) console.error('Stored provider failure repair failed:', repairError);
+        else changed += 1;
+        continue;
+      }
 
       const live = (providerOrderId || ref)
         ? await fetchDataOrderStatus(providerName as 'grandtech' | 'swift', providerOrderId, ref).catch((err) => {

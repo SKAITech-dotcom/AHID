@@ -1788,7 +1788,7 @@ Deno.serve(async (request) => {
           if (uuidPattern.test(orderId)) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, provider_status, provider_state, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('id', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1797,7 +1797,7 @@ Deno.serve(async (request) => {
           if (!order && !fetchErr) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, provider_status, provider_state, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('provider_reference', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1806,7 +1806,7 @@ Deno.serve(async (request) => {
           if (!order && !fetchErr) {
             const res = await admin
               .from('agent_data_orders')
-              .select('id, agent_id, provider_name, provider_order_id, provider_reference, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
+              .select('id, agent_id, provider_name, provider_order_id, provider_reference, provider_status, provider_state, network_type, volume_mb, phone, created_at, status, amount, admin_status, provider_response')
               .eq('short_code', orderId)
               .maybeSingle();
             order = res.data as Record<string, unknown> | null;
@@ -1841,6 +1841,41 @@ Deno.serve(async (request) => {
             if (!providerOrderId) providerOrderId = await recoverGrandTechOrderIdFromProvider(recoveryInput) || '';
           }
           const ref = String(order.provider_reference || '');
+          const storedProviderState = String(order.provider_state || storedProviderResponse.lastProviderState || '').trim().toLowerCase();
+          const storedProviderStatus = String(order.provider_status || storedProviderResponse.lastProviderStatus || '').trim();
+          const adminFailedOverride = String(order.admin_status || '').toLowerCase() === 'failed';
+
+          // A previous status check may have saved a terminal provider failure
+          // before its settlement call completed. Repair that durable mismatch
+          // before making another provider request; this is idempotent and
+          // prevents a failed order from remaining wallet-debited forever.
+          if (!adminFailedOverride && ['failed', 'cancelled'].includes(storedProviderState)
+            && ['pending', 'processing', 'successful'].includes(String(order.status || '').toLowerCase())) {
+            if (String(order.status || '').toLowerCase() === 'successful') {
+              const { error: reopenError } = await admin.from('agent_data_orders').update({
+                status: 'processing',
+                completed_at: null,
+              }).eq('id', order.id).eq('status', 'successful');
+              if (reopenError) throw reopenError;
+            }
+            const { data: repairedState, error: repairError } = await admin.rpc('settle_agent_data_order', {
+              p_order_id: order.id,
+              p_status: storedProviderState,
+              p_provider_response: {
+                ...storedProviderResponse,
+                lastProviderStatus: storedProviderStatus || (storedProviderState === 'failed' ? 'FAILED' : 'CANCELLED'),
+                lastProviderState: storedProviderState,
+              },
+            });
+            if (repairError) throw repairError;
+            return json({
+              success: true,
+              provider: providerName,
+              providerStatus: storedProviderStatus || storedProviderState.toUpperCase(),
+              orderState: repairedState || storedProviderState,
+              message: `Reconciled stored ${storedProviderState} status from ${providerName}.`,
+            });
+          }
 
           // Fetch live status – catch any error (missing API key, network
           // failure) and return a graceful 200 rather than propagating a 500.
@@ -1881,7 +1916,6 @@ Deno.serve(async (request) => {
           // PENDING/PROCESSING → processing (no change)
           // FAILED → failed
           const terminalState = live.state === 'successful' || live.state === 'failed' || live.state === 'cancelled';
-          const adminFailedOverride = String(order.admin_status || '').toLowerCase() === 'failed';
           if (live.state === 'processing' && String(order.status) === 'successful') {
             const { error: reopenError } = await admin.from('agent_data_orders').update({
               status: 'processing',
