@@ -168,7 +168,10 @@ Deno.serve(async (request) => {
     // debit is never settled and stays stuck as an open processing order.
     let dispatch: DataBuyResult;
     try {
-      dispatch = await buyDataPackage(dataPackage, networkType, customerPhone);
+      dispatch = await buyDataPackage(dataPackage, networkType, customerPhone, {
+        requestId: providerReference,
+        customerName,
+      });
     } catch (providerError) {
       const reason = errorMessage(providerError, 'The data provider request failed.');
       dispatch = {

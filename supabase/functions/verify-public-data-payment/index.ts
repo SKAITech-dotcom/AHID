@@ -174,7 +174,9 @@ Deno.serve(async (request) => {
 
     let dispatch;
     try {
-      dispatch = await buyDataPackage(dataPackage, String(order.network_type), String(order.customer_phone || ''));
+      dispatch = await buyDataPackage(dataPackage, String(order.network_type), String(order.customer_phone || ''), {
+        requestId: reference,
+      });
     } catch (error) {
       dispatch = {
         success: false,

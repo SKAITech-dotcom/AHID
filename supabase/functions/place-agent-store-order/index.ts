@@ -225,7 +225,10 @@ Deno.serve(async (request) => {
       metadata: { order_id: orderId, sale_amount: saleAmount, store_earning: storeEarning, recipient: phone },
     });
 
-    const dispatch = await buyDataPackage(dataPackage, network, phone);
+    const dispatch = await buyDataPackage(dataPackage, network, phone, {
+      requestId: reference,
+      customerName: agent.full_name || user.user_metadata?.full_name || undefined,
+    });
     const dispatchPayload = {
       ...dispatch.payload,
       ...(dispatch.providerReference ? { providerReference: dispatch.providerReference } : {}),

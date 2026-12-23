@@ -92,7 +92,7 @@ Deno.serve(async (request) => {
     }
     orderId = reservedOrder;
 
-    const dispatch = await buyDataPackage(dataPackage, networkType, phone);
+    const dispatch = await buyDataPackage(dataPackage, networkType, phone, { requestId: reference });
     const success = dispatch.success;
     providerAccepted = success;
 

@@ -312,7 +312,10 @@ export async function fulfilStoreOrder(reference: string): Promise<StoreOrderFul
     };
   } else {
     try {
-      dispatch = await buyDataPackage(dataPackage, networkType, order.recipient);
+      dispatch = await buyDataPackage(dataPackage, networkType, order.recipient, {
+        requestId: reference,
+        customerName: order.customer_name || undefined,
+      });
     } catch (err) {
       const errStr = err instanceof Error ? err.message : 'Provider dispatch error';
       dispatch = {

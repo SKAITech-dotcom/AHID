@@ -27,6 +27,7 @@ place the Paystack secret key in frontend JavaScript or commit it to Git.
 ```powershell
 supabase secrets set PAYSTACK_SECRET_KEY=
 supabase secrets set SWIFTVENDUX_API_KEY=YOUR_ROTATED_SWIFT_VENDUX_KEY
+supabase secrets set GRANDTECH_API_URL=https://grandcoders.net/api/apps/6a7662b431db147eef96232e/functions/agentApi
 supabase secrets set GRANDTECH_API_KEY=YOUR_GRANDTECH_KEY
 supabase secrets set SITE_URL=https://your-domain.example
 supabase secrets set PUBLIC_DATA_AGENT_ID=YOUR_COMPANY_AGENT_AUTH_UUID

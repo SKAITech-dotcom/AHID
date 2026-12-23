@@ -66,7 +66,7 @@ Deno.serve(async (request) => {
         const idNumber = String(body.idNumber || '').trim();
         const occupation = String(body.occupation || '').trim();
         const priceId = String(body.priceId || '').trim();
-        const providerPriceId = priceId || Deno.env.get('GRANDTECH_AFA_PRICE_ID')?.trim() || '';
+        const providerPriceId = priceId || Deno.env.get('GRANDTECH_AFA_PRICE_ID')?.trim() || null;
         // Price is server-side only; a client-supplied `amount` is ignored.
         const feeAmount = await resolveServicePrice('afa', {
           supabase: admin,
@@ -76,9 +76,6 @@ Deno.serve(async (request) => {
 
         if (!fullName || !phone || !town || !idNumber || !occupation) {
           return json({ error: 'All registration fields are required.' }, 400);
-        }
-        if (!providerPriceId) {
-          return json({ error: 'AFA provider price tier is not configured. Please contact support.' }, 503);
         }
 
         const reference = `AFA-${crypto.randomUUID()}`;
@@ -111,7 +108,7 @@ Deno.serve(async (request) => {
           phoneNumber: phone,
           town,
           occupation,
-          priceId: providerPriceId,
+          priceId: providerPriceId || undefined,
           idNumber,
           idType: 'NATIONAL_ID',
           reference,

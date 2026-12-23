@@ -23,6 +23,7 @@ export interface ResolvedDataPackage {
   id: string;
   /** What the provider charges us, in GHS. Used for margin reporting. */
   costGhs: number;
+  volumeGb?: number;
   raw: { id: string; price: string | number };
 }
 
@@ -160,7 +161,7 @@ export async function resolveDataPackage(
       console.warn('No active GrandTech package matched the requested bundle:', { network, volumeInMB });
       return null;
     }
-    return { provider, id: pkg.id, costGhs: pkg.priceGhs, raw: { id: pkg.id, price: pkg.priceGhs } };
+    return { provider, id: pkg.id, costGhs: pkg.priceGhs, volumeGb: pkg.sizeGb, raw: { id: pkg.id, price: pkg.priceGhs } };
   }
 
   if (provider === 'swift') {
@@ -173,20 +174,32 @@ export async function resolveDataPackage(
   }
   return null;
 }
+export interface DataBuyOptions {
+  requestId?: string;
+  customerName?: string;
+  paymentMethod?: 'momo' | 'cash' | 'wallet';
+}
+
 export async function buyDataPackage(
   resolved: ResolvedDataPackage,
   networkType: string,
   phone: string,
+  options: DataBuyOptions = {},
 ): Promise<DataBuyResult> {
   if (resolved.provider === 'grandtech') {
-    const result = await buyGrandTechPackage(resolved.id, phone, networkType);
+    const result = await buyGrandTechPackage(resolved.id, phone, networkType, {
+      requestId: options.requestId,
+      volumeGb: resolved.volumeGb,
+      customerName: options.customerName,
+      paymentMethod: options.paymentMethod,
+      expectedPriceGhs: resolved.costGhs,
+    });
     return {
       success: result.success,
       provider: 'grandtech',
       orderId: result.orderId,
-      // GrandTechHub accepting the order only means it reserved the balance. The
-      // bundle is delivered later, so the order stays in 'processing' until a
-      // status poll (or a callback) confirms the outcome.
+      // GrandTech accepts orders asynchronously. Keep the order in 'processing'
+      // until a live status poll (or webhook) confirms the terminal outcome.
       status: result.success ? 'processing' : 'failed',
       payload: result.payload,
       failureReason: result.failureReason && !result.success
